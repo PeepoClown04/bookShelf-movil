@@ -9,3 +9,4 @@ npm-debug.log*
 /ios/
 .env
 .env.*
+!.env.example
