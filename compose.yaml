@@ -1,0 +1,40 @@
+# MongoDB 7 local para el avance de base de datos NoSQL (Trabajo 3).
+#
+# Sin autenticación a propósito: escucha solo en 127.0.0.1, los datos viven en
+# un volumen de desarrollo y la rúbrica penaliza que el repositorio contenga
+# una cadena de conexión con contraseña. No es configuración de producción.
+#
+#   docker compose up -d
+#   docker compose exec mongo mongosh --quiet --eval "db.version()"
+#   docker compose down       # conserva el volumen
+#   docker compose down -v     # borra los datos
+#
+# El directorio ./database se monta en /scripts para ejecutar los scripts del
+# repo dentro del contenedor, que es donde vive mongosh.
+
+services:
+  mongo:
+    image: docker.io/library/mongo:7
+    container_name: bookshelf-trabajo3-mongo
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: bookshelf
+    volumes:
+      - mongo-data:/data/db
+      - ./database:/scripts:ro
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - db.adminCommand('ping').ok
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mongo-data:
