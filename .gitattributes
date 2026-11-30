@@ -1,0 +1,4 @@
+# Los scripts se invocan con bash. Si un clon en Windows los convierte a CRLF,
+# el shebang falla con «bad interpreter: /usr/bin/env: bash\r» y el informe deja
+# de reproducirse. Se fuerzan terminaciones LF para los .sh en cualquier sistema.
+*.sh text eol=lf
