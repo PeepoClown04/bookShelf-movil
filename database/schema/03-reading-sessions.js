@@ -1,22 +1,35 @@
-// Aplica el validador $jsonSchema de la colección reading_sessions.
-const { db, print } = globalThis;
+// Aplica el validador $jsonSchema de la colección reading_sessions, según el
+// modelo real que escribe apps/api (modules/reading-sessions/schema.ts).
+const { patrones, aplicarValidador } = globalThis;
 // La Biblioteca no lee esta colección: su contador agrupa books.status.
+// El historial sobrevive al borrado: la operación DELETE no toca esta colección.
+
+// El clientId lo valida la API con z.string().uuid(): cualquier UUID en 8-4-4-4-12
+// (patrones.UUID_PATTERN, el valor compartido con books y accounts).
 
 const validator = {
   $jsonSchema: {
     bsonType: "object",
-    required: ["bookId", "toStatus", "changedAt"],
+    // accountId lo agrega el middleware del token, igual que en books: sin él
+    // la sesión es inválida, el historial también pertenece a una cuenta.
+    required: ["accountId", "bookClientId", "toStatus", "changedAt"],
     additionalProperties: false,
     properties: {
       _id: { bsonType: "objectId" },
-      bookId: {
-        bsonType: "objectId",
-        description: "Referencia a books._id.",
+      accountId: {
+        bsonType: "string",
+        pattern: patrones.UUID_PATTERN,
+        description: "Cuenta dueña de la sesión: referencia a accounts.accountId. El token nunca llega a los documentos.",
+      },
+      bookClientId: {
+        bsonType: "string",
+        pattern: patrones.UUID_PATTERN,
+        description: "Referencia a books.clientId, la clave de idempotencia, no a _id.",
       },
       fromStatus: {
         bsonType: ["string", "null"],
         enum: ["reading", "read", "pending", null],
-        description: "Estado anterior. Null cuando es el primer registro del libro.",
+        description: "Estado anterior. Null en el alta: primer estado que el libro tuvo en el servidor.",
       },
       toStatus: {
         enum: ["reading", "read", "pending"],
@@ -29,21 +42,10 @@ const validator = {
       note: {
         bsonType: ["string", "null"],
         maxLength: 280,
-        description: "Opcional: comentario corto del cambio.",
+        description: "Admite null: hoy el flujo de la app no escribe comentario del cambio.",
       },
     },
   },
 };
 
-if (!db.getCollectionNames().includes("reading_sessions")) {
-  db.createCollection("reading_sessions");
-}
-
-db.runCommand({
-  collMod: "reading_sessions",
-  validator,
-  validationLevel: "strict",
-  validationAction: "error",
-});
-
-print("reading_sessions: validador $jsonSchema aplicado");
+aplicarValidador("reading_sessions", validator);

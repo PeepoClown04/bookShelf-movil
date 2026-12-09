@@ -1,5 +1,11 @@
-// Aplica el validador $jsonSchema de la colección authors.
-const { db, print } = globalThis;
+// Aplica el validador $jsonSchema de la colección authors, según el modelo
+// real que escribe apps/api (modules/authors/schema.ts).
+const { patrones, aplicarValidador } = globalThis;
+
+// patrones.AUTHOR_KEY_PATTERN es la salida de toAuthorKey
+// (modules/authors/name-key.ts): minúsculas, sin tildes y con los espacios
+// colapsados a uno. Los tokens van separados por un único espacio, sin
+// espacio inicial ni final.
 
 const validator = {
   $jsonSchema: {
@@ -12,14 +18,14 @@ const validator = {
         bsonType: "string",
         minLength: 1,
         maxLength: 200,
-        description: "Nombre tal como se muestra en la Ficha.",
+        description: "Nombre tal como se escribió primero; repetir el alta no lo reescribe.",
       },
       nameKey: {
         bsonType: "string",
         minLength: 1,
         maxLength: 200,
-        pattern: "^[a-z0-9 .',-]+$",
-        description: "Nombre normalizado; única clave de identidad del autor.",
+        pattern: patrones.AUTHOR_KEY_PATTERN,
+        description: "Nombre normalizado por toAuthorKey; única identidad del autor.",
       },
       createdAt: { bsonType: "date" },
       updatedAt: { bsonType: "date" },
@@ -27,15 +33,4 @@ const validator = {
   },
 };
 
-if (!db.getCollectionNames().includes("authors")) {
-  db.createCollection("authors");
-}
-
-db.runCommand({
-  collMod: "authors",
-  validator,
-  validationLevel: "strict",
-  validationAction: "error",
-});
-
-print("authors: validador $jsonSchema aplicado");
+aplicarValidador("authors", validator);

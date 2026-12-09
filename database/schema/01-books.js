@@ -1,62 +1,140 @@
-// Aplica el validador $jsonSchema de la colección books.
-const { db, print } = globalThis;
+// Aplica el validador $jsonSchema de la colección books, sobre el modelo real
+// que escribe apps/api (modules/books/schema.ts + service.ts, con el comando
+// validado por packages/shared/src/schemas/book.ts).
+const { print, patrones, aplicarValidador } = globalThis;
+
+// El clientId lo valida la API con z.string().uuid(): cualquier UUID en 8-4-4-4-12.
+// La app genera UUID v4, la semilla los usa y el patrón (patrones.UUID_PATTERN)
+// los cubre.
+
+// Salida de toAuthorKey (modules/authors/name-key.ts): minúsculas, sin tildes
+// y con los espacios colapsados a uno. Los tokens van separados por un único
+// espacio, sin espacio inicial ni final. El patrón authorKeys lo refleja en
+// patrones.AUTHOR_KEY_PATTERN.
 
 const validator = {
   $jsonSchema: {
     bsonType: "object",
-    required: ["title", "authorId", "authorName", "status", "createdAt", "updatedAt"],
+    // Todo lo que el PUT /books/:clientId escribe al insertar: el comando del
+    // cliente siempre trae clientId/isbn/title/status/editedAt/deletedAt, el
+    // middleware del token agrega accountId, y authors, publisher,
+    // publishedYear, pageCount, coverUrl, rating y notes viajan con sus
+    // valores por omisión. synopsis y language quedan fuera: son aditivos, la
+    // API solo los escribe cuando un proveedor los trajo.
+    required: [
+      "accountId",
+      "clientId",
+      "isbn",
+      "title",
+      "authors",
+      "authorKeys",
+      "publisher",
+      "publishedYear",
+      "pageCount",
+      "coverUrl",
+      "status",
+      "rating",
+      "notes",
+      "editedAt",
+      "deletedAt",
+      "updatedAt",
+    ],
     additionalProperties: false,
     properties: {
       _id: { bsonType: "objectId" },
+      accountId: {
+        bsonType: "string",
+        pattern: patrones.UUID_PATTERN,
+        description: "Cuenta dueña del ejemplar: referencia a accounts.accountId. Sin él el documento es inválido: cada fila pertenece a una cuenta. El token nunca llega a los documentos, solo el hash vive en accounts.",
+      },
+      clientId: {
+        bsonType: "string",
+        pattern: patrones.UUID_PATTERN,
+        description: "Clave de idempotencia que eligió la app: un UUID v4.",
+      },
+      isbn: {
+        bsonType: "string",
+        pattern: patrones.ISBN_PATTERN,
+        description: "ISBN normalizado por la API: trece dígitos, sin guiones.",
+      },
       title: {
         bsonType: "string",
         minLength: 1,
         maxLength: 300,
         description: "Título del libro. Obligatorio: es lo único que el formulario exige.",
       },
-      authorId: {
-        bsonType: "objectId",
-        description: "Referencia a authors._id.",
+      authors: {
+        bsonType: "array",
+        maxItems: 50,
+        items: { bsonType: "string", minLength: 1, maxLength: 200 },
+        description: "Nombres embebidos tal como los lee la grilla, sin $lookup.",
       },
-      authorName: {
-        bsonType: "string",
-        minLength: 1,
+      authorKeys: {
+        bsonType: "array",
+        maxItems: 50,
+        items: { bsonType: "string", pattern: patrones.AUTHOR_KEY_PATTERN },
+        description: "Referencia a authors.nameKey, en el mismo orden que authors.",
+      },
+      publisher: {
+        bsonType: ["string", "null"],
         maxLength: 200,
-        description: "Copia del nombre del autor, para la grilla sin $lookup.",
+        description: "Editorial de la edición catalogada.",
+      },
+      publishedYear: {
+        bsonType: ["number", "null"],
+        description: "Año de publicación de la edición.",
+      },
+      pageCount: {
+        bsonType: ["number", "null"],
+        minimum: 1,
+        description: "Páginas de la edición; el proveedor las trae positivas.",
+      },
+      coverUrl: {
+        bsonType: ["string", "null"],
+        maxLength: 2048,
+        description: "URL de la portada; el binario lo guarda la caché de la app.",
+      },
+      synopsis: {
+        bsonType: ["string", "null"],
+        maxLength: 8000,
+        description: "Aditivo: una fila anterior no tiene la clave y no se la inventa.",
+      },
+      language: {
+        bsonType: ["string", "null"],
+        pattern: "^[a-z]{2,3}$",
+        description: "ISO 639-1 en minúsculas de la edición; aditivo.",
       },
       status: {
         enum: ["reading", "read", "pending"],
         description: "Los tres estados que ya usa la app: Leyendo, Leído, Por leer.",
       },
-      isbn: {
-        bsonType: ["string", "null"],
-        pattern: "^[0-9]{13}$",
-        description: "Opcional. Trece dígitos, sin guiones.",
+      rating: {
+        bsonType: ["number", "null"],
+        minimum: 1,
+        maximum: 5,
+        description: "Valoración de 1 a 5, en pasos de media estrella.",
       },
-      cover: {
+      notes: {
         bsonType: ["string", "null"],
-        enum: ["paper", "green", "ink", null],
-        description: "Variante de portada que dibuja BookCard.",
+        maxLength: 4000,
+        description: "Notas personales del ejemplar.",
       },
-      readAt: {
+      editedAt: {
+        bsonType: "date",
+        description: "Fecha BSON: cuándo editó la persona en su dispositivo.",
+      },
+      deletedAt: {
         bsonType: ["date", "null"],
-        description: "Fecha en que pasó a 'read'. Nula mientras no se haya leído.",
+        description: "Fecha BSON del borrado lógico; nula mientras el ejemplar esté vivo.",
       },
-      createdAt: { bsonType: "date" },
-      updatedAt: { bsonType: "date" },
+      updatedAt: {
+        bsonType: "date",
+        description: "Fecha BSON: cuándo el servidor guardó la fila por última vez.",
+      },
     },
   },
 };
 
-if (!db.getCollectionNames().includes("books")) {
-  db.createCollection("books");
-}
+aplicarValidador("books", validator);
 
-db.runCommand({
-  collMod: "books",
-  validator,
-  validationLevel: "strict",
-  validationAction: "error",
-});
-
-print("books: validador $jsonSchema aplicado");
+print("books: validador $jsonSchema del modelo con clientId y accountId aplicados");
