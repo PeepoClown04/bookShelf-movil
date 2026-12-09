@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "BookShelf",
+    "slug": "bookshelf",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "bookshelf",
+    "icon": "./assets/brand/icon.png",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "android": {
+      "package": "com.uribe.bookshelf",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/icon-foreground.png",
+        "backgroundColor": "#FBF8F2"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "BookShelf usa la cámara para escanear el ISBN de tus libros."
+        }
+      ],
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-image",
+        {
+          "supportsAnimated": false
+        }
+      ],
+      "expo-sharing",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand/logo.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#FBF8F2",
+          "dark": {
+            "image": "./assets/brand/logo-dark.png",
+            "backgroundColor": "#14110D"
+          }
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}
