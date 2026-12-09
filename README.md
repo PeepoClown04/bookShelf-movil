@@ -112,19 +112,38 @@ nunca llega a la app**: la app solo conoce la URL del API.
 
 ## Cómo ejecutar
 
-Requiere Node 22 (`.nvmrc`), npm y Expo Go para SDK 58 en el teléfono.
+Requiere Node 22 (`.nvmrc`): con `nvm`, `nvm use` antes de instalar. Además, npm y
+Expo Go para SDK 58 en el teléfono.
 
 ```bash
-npm install
+nvm use
+npm ci
 ```
+
+`npm ci` y no `npm install`: respeta el lockfile. Con npm 11, `npm install`
+reescribe `package-lock.json` y deja el repositorio sucio. Antes de los comandos
+que leen la configuración, copia los ejemplos:
+
+```bash
+cp apps/api/.env.example apps/api/.env
+cp apps/mobile/.env.example apps/mobile/.env
+```
+
+El de la API necesita además la cadena de Atlas en `MONGO_URI`; el de la app, la
+URL del API en `EXPO_PUBLIC_API_URL`.
 
 Base de datos, una sola vez (crea colecciones con sus validadores, siembra los
-datos y comprueba que la base rechaza un documento inválido):
+datos y comprueba que la base rechaza un documento inválido). Este paso sale a
+internet y necesita la cadena de Atlas en `apps/api/.env`:
 
 ```bash
-node --env-file=apps/api/.env database/run.mjs all
-node --env-file=apps/api/.env database/run.mjs reject
+node --env-file-if-exists=apps/api/.env database/run.mjs all
+node --env-file-if-exists=apps/api/.env database/run.mjs reject
 ```
+
+`--env-file-if-exists` deja que el ejecutor explique qué falta cuando el archivo
+no está; con `--env-file` a secas, Node aborta antes con un `not found` que no
+dice nada de `MONGO_URI`. `database/run.sh` ya usa la variante tolerante.
 
 `database/run.mjs` es el único ejecutor: no hace falta Docker ni `mongosh`.
 Acepta `schema`, `seed`, `reject`, `reset`, `all` y `--self-check` (esta última
@@ -135,8 +154,8 @@ validadores no se pueden aplicar sobre documentos con la forma vieja. En ese cas
 primero:
 
 ```bash
-node --env-file=apps/api/.env database/run.mjs reset
-node --env-file=apps/api/.env database/run.mjs all
+node --env-file-if-exists=apps/api/.env database/run.mjs reset
+node --env-file-if-exists=apps/api/.env database/run.mjs all
 ```
 
 `reset` borra `books`, `authors`, `reading_sessions` e `isbn_metadata`. Es
@@ -148,11 +167,18 @@ API:
 npm run server
 ```
 
+Si falta `MONGO_URI`, el proceso hijo muere con `Invalid environment
+configuration` pero `tsx watch` sigue vivo esperando el cambio: corrige
+`apps/api/.env` y guarda para que reintente, en lugar de buscarlo en el puerto.
+
 App:
 
 ```bash
 npm run app
 ```
+
+Necesita `apps/mobile/.env` con `EXPO_PUBLIC_API_URL`; sin esa variable la app
+falla con `EXPO_PUBLIC_API_URL is not set`.
 
 Escanea el QR con Expo Go. Con la API desplegada no hace falta que el teléfono y
 el equipo compartan red; solo si corres el API en tu equipo,
@@ -165,7 +191,11 @@ Comprobar los cambios:
 ```bash
 npm run typecheck
 npm run lint
+npm run build
 ```
+
+`build` compila `packages/shared` y después `apps/api`: es lo que corre el
+despliegue y lo que necesita `npm start` para arrancar desde `dist`.
 
 ## API desplegada
 
