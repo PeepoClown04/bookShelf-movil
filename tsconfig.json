@@ -1,8 +1,12 @@
 {
-  "extends": "expo/tsconfig.base",
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "strict": true,
-    "paths": { "@/*": ["./src/*"] }
-  },
-  "include": ["src/**/*.ts", "src/**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+    // El alias `@/` vive en `apps/mobile`, pero la suite corre desde la raíz:
+    // `tsx` resuelve las rutas de un tsconfig leído desde el directorio actual,
+    // así que la raíz necesita el mismo mapeo o los módulos migrados no cargan.
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["apps/mobile/*"]
+    }
+  }
 }

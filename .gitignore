@@ -1,12 +1,26 @@
 node_modules/
 .expo/
-expo-env.d.ts
+.expo-shared/
+web-build/
 dist/
 *.tsbuildinfo
+doc-env.d.ts
+expo-env.d.ts
 npm-debug.log*
+*.log
 .DS_Store
-/android/
-/ios/
+
+# Prebuild nativo: la demo corre en Expo Go, no hay build propio que versionar.
+android/
+ios/
+*.keystore
+*.jks
+
+# Credenciales fuera del repositorio. El archivo de ejemplo sí se versiona.
 .env
 .env.*
 !.env.example
+
+# Archivos temporales del store local del catálogo.
+*.tmp.json
+*.bak.json
