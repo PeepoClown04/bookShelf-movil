@@ -1,37 +1,185 @@
-# BookShelf · Avance 1
+# BookShelf · Avance N°2
 
-Aplicación Android para organizar un catálogo personal de libros y seguir su
-estado de lectura.
+![Logo de BookShelf](docs/img/readme/logo-bookshelf.svg)
 
-## Ejecutar en Android
+Catálogo personal de libros: se registra un ejemplar escaneando su ISBN con la
+cámara del teléfono, se guarda en MongoDB Atlas a través de una API propia y se
+sigue su estado de lectura. La app no usa datos de ejemplo: todo lo que se ve
+viene de la base.
 
-Se requiere Node.js 22 (22.13 o posterior), npm y [Expo Go para SDK 58](https://expo.dev/go?sdkVersion=58&platform=android&device=true) en el teléfono.
+## Arquitectura
 
-Después de clonar el repositorio, ejecuta desde su raíz:
+Monorepo con tres paquetes y npm workspaces.
 
-```bash
-npm ci
-npx expo start
+```
+apps/api         API REST: Express + Mongoose + Zod
+apps/mobile      App Expo (SDK 58) para Android, corre en Expo Go
+packages/shared  Contratos Zod y cálculos que comparten la app y la API
+database/        Validadores $jsonSchema, semilla y ejecutor contra Atlas
+docs/            Bitácora y las imágenes de cada avance
 ```
 
-Conecta la computadora y el teléfono a la misma red y escanea el código QR desde Expo Go. Verás «Tu estantería». Los datos son de ejemplo y viven en memoria: se conservan al navegar y se reinician al recargar la app.
+El recorrido de un dato, de la pantalla a la base:
 
-## Recorrido de la demo
+1. `apps/mobile/app/scan.tsx` abre la cámara y lee el código de barras del ISBN.
+2. `app/pending.tsx` revisa la captura; al confirmarla se arma el comando del
+   libro. Si el proveedor no conoce el ISBN, cae en `app/draft/[isbn].tsx`.
+3. `apps/mobile/features/catalog/lib/api-catalog.ts` es el único archivo que
+   conoce las rutas, y `apps/mobile/lib/api.ts` el único que conoce la URL y el
+   token: manda `PUT /books/:clientId` y todas las pantallas leen `GET /books`
+   con react-query.
+4. `apps/api/src/modules/books/` valida el cuerpo con el contrato de
+   `packages/shared`, aplica la regla en el servicio y escribe con Mongoose.
+5. MongoDB Atlas guarda `books`, `authors`, `reading_sessions`, `accounts` e
+   `isbn_metadata`.
 
-1. En **Tu estantería**, toca **Agregar libro**. Intenta guardar sin título: el formulario muestra el error sin salir.
-2. Escribe **Doctor Sueño**, selecciona el estado **Por leer** y guarda el libro. Aparecerá en Biblioteca.
-3. Toca su tarjeta para abrir la ficha. Selecciona **Marcar como leído** y luego **Ver en la biblioteca**. El libro aparecerá con el filtro **Leído** activo.
+Las peticiones viven en `apps/mobile/features/*/lib/**` y los componentes solo
+piden datos por hooks: ninguna pantalla llama a `fetch`.
 
-El ISBN de Registro es de muestra. Esta entrega no usa cámara, backend ni almacenamiento persistente.
+Sin red, el catálogo se lee del espejo local y las escrituras esperan en la cola
+de salida (`apps/mobile/lib/offline/`), así que abrir la app sin conexión muestra
+lo último que se vio.
 
-## Capturas de Android
+### Rutas de la API
 
-| Biblioteca | Registro | Ficha |
-|---|---|---|
-| <img src="docs/img/biblioteca.png" width="210" alt="Biblioteca con libros y filtros por estado" /> | <img src="docs/img/registrar.png" width="210" alt="Registro con título obligatorio y selector de estado" /> | <img src="docs/img/ficha.png" width="210" alt="Ficha de un libro con ISBN y acción para marcarlo como leído" /> |
+| Método y ruta | Autenticación | Qué hace |
+| --- | --- | --- |
+| `POST /accounts` | pública | Crea la cuenta y devuelve el token una sola vez |
+| `GET /accounts/me` | token | Valida un código de restauración |
+| `GET /books` | token | Catálogo de la cuenta, con `?status=` y `?q=` |
+| `GET /books/:clientId` | token | Ficha de un ejemplar |
+| `PUT /books/:clientId` | token | Crea o reemplaza el ejemplar: idempotente por `clientId` |
+| `DELETE /books/:clientId` | token | Borra el ejemplar; el historial de estados permanece |
+| `GET /isbn/:isbn` | pública, con límite de tasa | Metadatos del ISBN: caché y proveedores |
 
-## Comprobar los cambios
+El token viaja en `Authorization: Bearer` y `middleware/auth.ts` resuelve el
+`accountId`; ninguna ruta acepta el `accountId` desde el cuerpo.
+
+## Modelo de datos
+
+Cinco colecciones del dominio, con una decisión de modelado explícita:
+
+| Colección | Qué guarda | Por qué |
+| --- | --- | --- |
+| `books` | El ejemplar: `accountId`, `clientId`, `isbn`, `title`, `authors[]`, `authorKeys[]`, `status`, `rating`, `editedAt` | Es lo que la grilla lee de una sola pasada, sin join |
+| `authors` | `nameKey` (normalizado, único), `name` | Sostiene el índice único que impide cargar dos veces al mismo autor escrito distinto |
+| `reading_sessions` | `bookClientId`, `fromStatus`, `toStatus`, `changedAt` | Cada transición de estado deja un registro; el historial sobrevive al borrado del libro |
+| `accounts` | `accountId`, `tokenHash` | Dueño del catálogo; guarda el hash del token, nunca el token |
+| `isbn_metadata` | Metadatos del ISBN, `source`, `complete`, `fieldProvenance`, `resolvedAt` | Caché de lo que devolvieron los proveedores, con TTL para no quedar congelada |
+
+**Qué se embebe y qué se referencia.** El nombre del autor se embebe en
+`books.authors` porque la biblioteca lo muestra en cada tarjeta y un `$lookup` por
+fila sería pagar un join para leer un texto. El autor como entidad se referencia
+con `authorKeys`, que apunta a `authors.nameKey`: ahí sí importa la unicidad,
+porque dos libros del mismo autor no deben crear dos autores. La duplicación se
+acepta y se paga en un solo sitio: al registrar.
+
+Índices declarados en los esquemas Mongoose (`apps/api/src/modules/*/schema.ts`):
+único `{ accountId, clientId }` y `{ accountId, isbn }` en `books`, que son la
+clave de idempotencia del `PUT` y el freno al ejemplar duplicado;
+`{ accountId, status }` para el filtro y un índice de texto `{ title, authors }`
+para Buscar; único `{ nameKey }` en `authors`; `{ bookClientId, changedAt: -1 }`
+en `reading_sessions`; único `{ tokenHash }` en `accounts`; único `{ isbn }` más
+un TTL sobre `resolvedAt` en `isbn_metadata`.
+
+## Variables de entorno
+
+Ningún archivo `.env` se versiona; cada paquete lleva su ejemplo con los nombres
+sin valores. Copia `apps/api/.env.example` a `apps/api/.env` y
+`apps/mobile/.env.example` a `apps/mobile/.env`. El resto de esta sección dice
+cuáles son obligatorias, sus valores por defecto y qué significa cada una.
+
+`apps/api/.env`
+
+| Variable | Obligatoria | Qué es |
+| --- | --- | --- |
+| `MONGO_URI` | sí | Cadena de conexión del cluster de Atlas; solo la conoce el backend |
+| `PORT` | no (4000) | Puerto donde escucha la API |
+| `NODE_ENV` | no (`development`) | Entorno del proceso |
+| `GOOGLE_BOOKS_API_KEY` | no | Metadatos de ISBN. Sin ella el servidor arranca y las ediciones se resuelven con Open Library |
+| `GOOGLE_BOOKS_TIMEOUT_MS` | no (5000) | Espera máxima a Google Books |
+| `OPEN_LIBRARY_TIMEOUT_MS` | no (20000) | Espera máxima al proveedor de respaldo |
+
+`apps/mobile/.env`
+
+| Variable | Obligatoria | Qué es |
+| --- | --- | --- |
+| `EXPO_PUBLIC_API_URL` | sí | URL base de la API. En el teléfono, `localhost` es el teléfono: usa la IP del equipo en la red local |
+
+`EXPO_PUBLIC_API_URL` es pública por diseño: viaja dentro del bundle. Por eso solo
+puede contener una URL, nunca credenciales. **La cadena de conexión de MongoDB
+nunca llega a la app**: la app solo conoce la URL del API.
+
+## Cómo ejecutar
+
+Requiere Node 22 (`.nvmrc`), npm y Expo Go para SDK 58 en el teléfono.
+
+```bash
+npm install
+```
+
+Base de datos, una sola vez (crea colecciones con sus validadores, siembra los
+datos y comprueba que la base rechaza un documento inválido):
+
+```bash
+node --env-file=apps/api/.env database/run.mjs all
+node --env-file=apps/api/.env database/run.mjs reject
+```
+
+`database/run.mjs` es el único ejecutor: no hace falta Docker ni `mongosh`.
+Acepta `schema`, `seed`, `reject`, `reset`, `all` y `--self-check` (esta última
+verifica el ejecutor y el parseo de `database/**/*.js` sin abrir conexión).
+
+Si el cluster ya tiene las colecciones de una versión anterior del modelo, los
+validadores no se pueden aplicar sobre documentos con la forma vieja. En ese caso,
+primero:
+
+```bash
+node --env-file=apps/api/.env database/run.mjs reset
+node --env-file=apps/api/.env database/run.mjs all
+```
+
+`reset` borra `books`, `authors`, `reading_sessions` e `isbn_metadata`. Es
+destructivo y por eso no forma parte de `all`.
+
+API:
+
+```bash
+npm run server
+```
+
+App:
+
+```bash
+npm run app
+```
+
+Escanea el QR con Expo Go. El teléfono y el computador tienen que estar en la misma
+red y `EXPO_PUBLIC_API_URL` tiene que apuntar a la IP del computador, no a
+`localhost`.
+
+Comprobar los cambios:
 
 ```bash
 npm run typecheck
+npm run lint
 ```
+
+## Estados y validación
+
+Cada pantalla conectada muestra carga, error con reintentar y vacío con un mensaje
+útil. Los formularios validan antes de enviar con el mismo contrato Zod que usa el
+servidor, muestran el error junto al campo y desactivan el botón mientras guardan.
+La base valida además con `$jsonSchema` (`validationLevel: "strict"`,
+`validationAction: "error"`): un documento inválido se rechaza aunque la app tenga
+un error.
+
+## Documentación
+
+- [`docs/bitacora.md`](docs/bitacora.md): bitácora de los dos avances, en dos
+  partes con numeración independiente. La del Avance N°2 cubre arquitectura,
+  modelo, evidencia de la base, seguridad, funcionalidad nativa y uso de IA.
+- `docs/img/readme/`: la marca del producto (logo, ícono y splash).
+- `docs/img/avance-1/`: las capturas del Avance N°1.
+- `docs/img/avance-2/`: las capturas del Avance N°2, incluida la evidencia en el
+  teléfono.
