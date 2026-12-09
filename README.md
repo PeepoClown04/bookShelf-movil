@@ -104,7 +104,7 @@ cuáles son obligatorias, sus valores por defecto y qué significa cada una.
 
 | Variable | Obligatoria | Qué es |
 | --- | --- | --- |
-| `EXPO_PUBLIC_API_URL` | sí | URL base de la API. En el teléfono, `localhost` es el teléfono: usa la IP del equipo en la red local |
+| `EXPO_PUBLIC_API_URL` | sí | URL base de la API. Apunta a la API desplegada (`https://bookshelf-movil.onrender.com`) o, si corres la API en tu equipo, a su IP en la red local: en el teléfono `localhost` es el teléfono |
 
 `EXPO_PUBLIC_API_URL` es pública por diseño: viaja dentro del bundle. Por eso solo
 puede contener una URL, nunca credenciales. **La cadena de conexión de MongoDB
@@ -154,9 +154,11 @@ App:
 npm run app
 ```
 
-Escanea el QR con Expo Go. El teléfono y el computador tienen que estar en la misma
-red y `EXPO_PUBLIC_API_URL` tiene que apuntar a la IP del computador, no a
-`localhost`.
+Escanea el QR con Expo Go. Con la API desplegada no hace falta que el teléfono y
+el equipo compartan red; solo si corres el API en tu equipo,
+`EXPO_PUBLIC_API_URL` tiene que apuntar a su IP de LAN, no a `localhost`. Si el
+wifi del lugar bloquea el puerto 8081 y la app se queda cargando, arranca con
+`npx expo start -c --tunnel` desde `apps/mobile`.
 
 Comprobar los cambios:
 
@@ -164,6 +166,38 @@ Comprobar los cambios:
 npm run typecheck
 npm run lint
 ```
+
+## API desplegada
+
+La API corre en Render en `https://bookshelf-movil.onrender.com`, conectada al
+mismo cluster de Atlas. En el plan gratuito la instancia se suspende tras quince
+minutos sin tráfico y el primer pedido tarda entre 30 y 60 segundos: `GET /health`
+la despierta y conviene llamarlo antes de usar la app.
+
+```bash
+curl -s https://bookshelf-movil.onrender.com/health
+# {"success":true,"data":{"status":"ok"}}
+
+curl -s -o /dev/null -w '%{http_code}\n' https://bookshelf-movil.onrender.com/books
+# 401: el servidor conectó y el guard del token responde
+```
+
+Configuración del servicio en Render, con el repositorio en la raíz:
+
+| Ajuste | Valor |
+| --- | --- |
+| Build Command | `npm ci --include=dev && npm run build` |
+| Start Command | `npm start --workspace @bookshelf/api` |
+| Health Check Path | `/health` |
+| `NODE_VERSION` | `22.23.5` |
+| `NODE_ENV` | `production` |
+| `MONGO_URI` | la misma cadena de Atlas, como variable del proveedor |
+
+`--include=dev` no es opcional: con `NODE_ENV=production`, `npm ci` omite las
+devDependencies y el build falla con `TS7016` al no encontrar `@types/express`.
+El `Start Command` tiene que ser el script del workspace, porque `start` corre
+`node --conditions=bookshelf-dist dist/server.js` con `cwd=apps/api`, y la ruta
+relativa no existe si el proceso arranca desde la raíz del monorepo.
 
 ## Estados y validación
 

@@ -19,6 +19,7 @@ la otra.
 **Enlaces de la entrega**
 
 - Repositorio: <https://github.com/PeepoClown04/bookShelf-movil>
+- API desplegada: <https://bookshelf-movil.onrender.com>
 - Diseño en Penpot: <https://design.penpot.app/?screen=viewer&file-id=7b7d55f9-965b-8000-8008-f7168f298bbb&page-id=7b7d55f9-965b-8000-8008-f7168f298bbc&section=interactions&index=0&share-id=b36fccfd-1f1c-4a11-bae5-d9d4867a0f07>
 
 ---
@@ -430,6 +431,12 @@ con tres piezas: el token en `Authorization`, validación Zod en
 `middleware/validate.ts` y límite de tasa en las rutas de ISBN, que son las que
 salen a internet.
 
+La API corre desplegada en Render en <https://bookshelf-movil.onrender.com>,
+sobre el plan gratuito: la instancia se suspende tras quince minutos sin tráfico
+y el primer pedido tarda entre 30 y 60 segundos, así que `GET /health` la despierta
+antes de abrir la app. La cadena de conexión vive solo como variable del
+proveedor, nunca en el repositorio.
+
 El recorrido de un dato, de la pantalla a la base y de vuelta:
 
 ```
@@ -662,24 +669,30 @@ cadena): la base del avance se llama `bookshelf` y sus colecciones son las cinco
 de la sección anterior.
 
 Las capturas están tomadas en el Data Explorer de Atlas, con las colecciones ya
-pobladas:
+pobladas. Los conteos son los de la fecha de la entrega: la app sigue
+escribiendo, así que la base puede mostrar alguno más.
 
 | Colección | Captura | Qué muestra |
 |---|---|---|
-| Colecciones | <img src="img/avance-2/08-atlas-colecciones.png" width="480"> | las cinco colecciones con documentos e índices: `books` 12 y 5, `reading_sessions` 20 y 2, `authors` 11 y 2, `isbn_metadata` 5 y 3, `accounts` 2 y 2 |
-| `books` | <img src="img/avance-2/08-atlas-books.png" width="480"> | 12 documentos con `accountId`, `clientId`, `authorKeys`, `status`, `rating` y las fechas como `ISODate` |
+| Colecciones | <img src="img/avance-2/08-atlas-colecciones.png" width="480"> | las cinco colecciones con documentos e índices: `books` 13 y 5, `reading_sessions` 22 y 2, `authors` 12 y 2, `isbn_metadata` 6 y 3, `accounts` 2 y 2 |
+| `books` | <img src="img/avance-2/08-atlas-books.png" width="480"> | 13 documentos con `accountId`, `clientId`, `authorKeys`, `status`, `rating` y las fechas como `ISODate` |
 | Índices de `books` | <img src="img/avance-2/08b-atlas-indices-books.png" width="480"> | los cinco índices en `READY`: el único de idempotencia, el único de ISBN, el compuesto de estado y el `$text` de búsqueda |
-| `authors` | <img src="img/avance-2/09-atlas-authors.png" width="480"> | 11 autores: `nameKey` en minúsculas y sin tildes junto al `name` tal como lo escribió el proveedor |
-| `reading_sessions` | <img src="img/avance-2/10-atlas-sessions.png" width="480"> | 20 cambios de estado con `fromStatus` (nulo en el alta), `toStatus` y `changedAt` |
+| `authors` | <img src="img/avance-2/09-atlas-authors.png" width="480"> | 12 autores: `nameKey` en minúsculas y sin tildes junto al `name` tal como lo escribió el proveedor |
+| `reading_sessions` | <img src="img/avance-2/10-atlas-sessions.png" width="480"> | 22 cambios de estado con `fromStatus` (nulo en el alta), `toStatus`, `changedAt` y `note`, el comentario del cambio |
 | `accounts` | <img src="img/avance-2/11-atlas-accounts.png" width="480"> | las dos cuentas con `accountId`, `createdAt` y `tokenHash`; el token en claro no aparece en ninguna parte |
-| `isbn_metadata` | <img src="img/avance-2/12-atlas-isbn.png" width="480"> | 5 fichas con `source`, `complete`, `resolvedAt` y `fieldProvenance`; el TTL sobre `resolvedAt` es el tercer índice de la colección |
+| `isbn_metadata` | <img src="img/avance-2/12-atlas-isbn.png" width="480"> | 6 fichas con `source`, `complete`, `resolvedAt` y `fieldProvenance`; el TTL sobre `resolvedAt` es el tercer índice de la colección |
 | Validador | <img src="img/avance-2/13-atlas-validador.png" width="480"> | el `$jsonSchema` aplicado a `books`: campos requeridos, `additionalProperties: false`, `Action: Error` y `Level: Strict` |
 
-Los 12 ejemplares, sus autores y su historial vienen de la semilla; dos de los
-catorce originales se borraron desde la ficha de la app, y eso es la prueba de
-que el `DELETE` del ejemplar borra en la base y deja el historial en
-`reading_sessions`. Las cinco fichas de `isbn_metadata` son las que la app
-resolvió al escanear, con la fecha de la resolución en `resolvedAt`.
+Los conteos son los de la fecha de la entrega. Doce de los catorce ejemplares de
+la semilla siguen ahí —dos se borraron desde la ficha de la app, y eso es la
+prueba de que el `DELETE` del ejemplar borra en la base y deja el historial en
+`reading_sessions`—, más uno registrado desde otra cuenta, que es la prueba de
+que el catálogo está aislado por `accountId`. El historial suma las veinte
+transiciones sembradas, el alta y un cambio hechos desde el teléfono; las
+sesiones que escribe la app llevan `note: null` porque el flujo no pide
+comentario, mientras las de la semilla traen la nota del momento. Las seis fichas
+de `isbn_metadata` son las que la app resolvió al escanear, con la fecha de la
+resolución en `resolvedAt`.
 
 La base se verifica con el ejecutor de `database/`, el mismo que la crea:
 
