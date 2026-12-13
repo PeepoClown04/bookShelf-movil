@@ -1,4 +1,10 @@
-export { READING_STATES, READING_STATE_LABELS, type ReadingState } from "./contracts/reading-state.js";
+export {
+  READING_STATES,
+  READING_STATE_LABELS,
+  readingSessionSchema,
+  type ReadingSession,
+  type ReadingState,
+} from "./contracts/reading-state.js";
 
 export {
   METADATA_SOURCES,
@@ -13,7 +19,6 @@ export { ERROR_CODES, type ErrorCode, type ApiError } from "./errors/api-error.j
 
 export {
   classifyIsbn,
-  isBookIsbn,
   isValidEan13,
   normalizeIsbn,
   type IsbnRejection,
@@ -47,6 +52,7 @@ export {
   exportPageSchema,
   exportRowSchema,
   normalizeAuthor,
+  toCsv,
   type DashboardMetrics,
   type ExportAggregates,
   type ExportEntry,
@@ -54,3 +60,5 @@ export {
   type ExportRow,
   type MetricEntry,
 } from "./serializers/catalog-export.js";
+
+export { trimSynopsis } from "./serializers/synopsis.js";
