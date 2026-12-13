@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
+import * as Network from "expo-network";
 import { useQueryClient } from "@tanstack/react-query";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { CATALOG_QUERY_KEY } from "@/features/catalog/lib/use-catalog";
 import { useApiConfig } from "@/lib/api";
-import { getSessionToken } from "@/lib/client";
+import { getSessionToken, notifyAccountSwitch, subscribeSessionToken } from "@/lib/client";
+import { connectionSignal } from "@/lib/connectivity";
 import { ensureAccountToken, forgetAccountToken, onUnauthorized } from "@/lib/identity";
 
-type IdentityState = { kind: "booting" } | { kind: "ready" } | { kind: "failed"; reason: "unavailable" | "storage" };
+type IdentityState =
+  | { kind: "booting" }
+  | { kind: "ready" }
+  | { kind: "failed"; reason: "unavailable" | "storage" }
+  | { kind: "unauthorized" };
 
 interface Props {
   children: ReactNode;
 }
 
-/**
- * La puerta de la identidad sin cerrarle la puerta a nadie: la cuenta es
- * requisito de escritura, no de lectura. La app se monta siempre y el token se
- * crea en segundo plano; con el espejo guardado se puede abrir sin red y los
- * cambios esperan en la cola. Si el alta falla, se reintenta al volver a primer
- * plano y, si el API rechaza el token con un 401, se arranca otra cuenta sin
- * desmontar nada: lo guardado en el teléfono no depende de la cuenta.
- */
 export function IdentityGate({ children }: Props) {
   const { baseUrl } = useApiConfig();
   const queryClient = useQueryClient();
@@ -38,7 +37,6 @@ export function IdentityGate({ children }: Props) {
           setState({ kind: "failed", reason: outcome.reason });
           return;
         }
-        // Pudo haber cambiado la cuenta: la caché de red del catálogo anterior no sirve.
         queryClient.removeQueries({ queryKey: CATALOG_QUERY_KEY });
         setState({ kind: "ready" });
       })
@@ -54,30 +52,82 @@ export function IdentityGate({ children }: Props) {
     boot();
   }, [boot]);
 
-  // La red puede volver después de que el alta falló: se reintenta sola al volver
-  // a primer plano, sin pedirle a la persona que pulse nada.
   useEffect(() => {
     if (state.kind !== "failed") return;
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") boot();
     });
-    return () => subscription.remove();
+
+    let disposed = false;
+    let networkSubscription: { remove?: () => void } | null = null;
+    try {
+      const possible = Network.addNetworkStateListener((netState) => {
+        if (connectionSignal(netState) === "online") boot();
+      }) as unknown;
+      if (possible !== null && typeof possible === "object") {
+        if (typeof (possible as { remove?: unknown }).remove === "function") {
+          networkSubscription = possible as { remove: () => void };
+        } else {
+          void (possible as Promise<{ remove?: () => void }>)
+            .then((sub) => {
+              if (disposed) {
+                sub?.remove?.();
+              } else {
+                networkSubscription = sub;
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
+    } catch {
+      networkSubscription = null;
+    }
+
+    return () => {
+      disposed = true;
+      subscription.remove();
+      networkSubscription?.remove?.();
+    };
   }, [state.kind, boot]);
 
-  // Un 401 no desmonta el árbol: se olvida el token —el espejo y la cola no
-  // dependen de la cuenta— y se arranca otra. El arranque en curso ya se está
-  // ocupando de la identidad, así que ahí no se encadena otro.
   useEffect(() => onUnauthorized(() => {
-    // Sin sesión ya no hay token que olvidar: si dos respuestas llegan juntas, la
-    // segunda no encadena otro arranque.
     if (booting.current || getSessionToken() === null) return;
     void forgetAccountToken()
       .catch(() => undefined)
       .finally(() => {
         queryClient.removeQueries({ queryKey: CATALOG_QUERY_KEY });
+        setState({ kind: "unauthorized" });
+      });
+  }), [queryClient]);
+
+  useEffect(() => subscribeSessionToken(() => {
+    if (getSessionToken() !== null) {
+      setState((current) => (current.kind === "unauthorized" ? { kind: "ready" } : current));
+    }
+  }), []);
+
+  const startFresh = useCallback(() => {
+    void notifyAccountSwitch()
+      .catch(() => undefined)
+      .finally(() => {
+        queryClient.removeQueries({ queryKey: CATALOG_QUERY_KEY });
         boot();
       });
-  }), [boot, queryClient]);
+  }, [boot, queryClient]);
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <ConfirmSheet
+        open={state.kind === "unauthorized"}
+        title="Sesión no reconocida"
+        body="El servidor rechazó el código de este dispositivo. Tus libros siguen visibles aquí: puedes pegar un código en Perfil o empezar un catálogo nuevo (se borrará la copia local)."
+        confirmLabel="Empezar de cero"
+        confirmIcon="refresh-outline"
+        destructive
+        onCancel={() => setState({ kind: "ready" })}
+        onConfirm={startFresh}
+      />
+    </>
+  );
 }
