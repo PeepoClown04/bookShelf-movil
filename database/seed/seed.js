@@ -1,14 +1,6 @@
-// Carga la semilla de la cuenta de demostración y de autores, libros y
-// sesiones de lectura con datos de literatura real, sobre el modelo que
-// escribe apps/api: books con accountId + clientId UUID y authors embebidos,
-// authors con nameKey (vocabulario compartido entre cuentas) y sesiones por
-// bookClientId con el accountId de su cuenta.
 const { db, print, ObjectId, ISODate } = globalThis;
 
-// Cuenta de demostración (S9): accountId fijo y hash sha256 del token
-// bookshelf-demo-catalogo-2026. Pegar ese token en Ajustes muestra los 14
-// libros de esta semilla. El token en claro no se guarda en la base: solo su
-// hash vive en accounts (S7).
+// Token en claro de la cuenta demo (pegar en Perfil): `bookshelf-demo-catalogo-2026`.
 const DEMO_ACCOUNT_ID = "3e5a0000-0000-4000-8000-0000000000a0";
 const DEMO_TOKEN_HASH = "675537d3e37476a5e7c6b28ae5a5037dcdddd8124b3796db2d5907050ffbe38f";
 
@@ -18,23 +10,18 @@ const account = {
   createdAt: ISODate("2026-01-05T09:00:00Z"),
 };
 
-// Copia local de toAuthorKey (apps/api/src/modules/authors/name-key.ts), pero
-// NO idéntica: la canónica (packages/shared/src/serializers/catalog-export.ts)
-// además mapea el apóstrofo curvo (U+2019) y descarta los caracteres fuera de
-// [a-z0-9.,'\s-]; esta versión no hace nada de eso. Minúsculas, sin tildes (NFD
-// separa los diacríticos y esta pasada los elimina), sin espacios de sobra.
+// Misma normalización que `normalizeAuthor` en `packages/shared/src/serializers/catalog-export.ts`.
 function toAuthorKey(name) {
   return name
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^\p{L}\p{N}.,'\s-]/gu, "")
     .trim()
     .replace(/\s+/g, " ");
 }
 
-// UUID v4: el tercer grupo empieza con 4 (versión) y el cuarto con 8, 9, a o b
-// (variante). Los clientId de la semilla son deterministas: un contador sobre
-// el mismo prefijo, válidos para z.string().uuid() y para el validador.
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function clientIdFor(number) {
@@ -394,6 +381,30 @@ const books = [
   },
 ];
 
+// Metadatos reales de la edición, tomados de Google Books y guardados en
+// database/seed/google-books.json: el ejecutor los inyecta como global. Mandan
+// sobre el literal, así que el ISBN, el título, la editorial, el año, las
+// páginas, la portada, la sinopsis y el idioma son los que publica Google para
+// esa edición. Lo que escribió el lector —clientId, status, rating, notes,
+// editedAt— y el autor con el que la semilla arma `authors` no se tocan.
+// Sin el archivo, la semilla sigue usando sus literales.
+const REALES = globalThis.DATOS_GOOGLE_BOOKS || {};
+let conMetadatosReales = 0;
+
+for (const book of books) {
+  const real = REALES[book.clientId];
+  if (real === undefined) continue;
+  book.isbn = real.isbn;
+  book.title = real.title;
+  book.publisher = real.publisher;
+  book.publishedYear = real.publishedYear;
+  book.pageCount = real.pageCount;
+  book.coverUrl = real.coverUrl;
+  book.synopsis = real.synopsis;
+  book.language = real.language;
+  conMetadatosReales += 1;
+}
+
 // Deriva el campo nuevo del nombre embebido: authors y authorKeys en el mismo
 // orden que exige apps/api, el isbn ya normalizado a trece dígitos, y la
 // cuenta dueña: toda la semilla pertenece a la cuenta de demostración.
@@ -575,7 +586,7 @@ for (const session of sessions) {
 }
 
 // Valida las referencias en memoria antes de escribir, para no dejar media semilla.
-const AUTHOR_KEY_PATTERN = /^[a-z0-9.,'-]+( [a-z0-9.,'-]+)*$/;
+const AUTHOR_KEY_PATTERN = /^[\p{L}\p{N}.,'-]+( [\p{L}\p{N}.,'-]+)*$/u;
 const ISBN_PATTERN = /^[0-9]{13}$/;
 const STATES = ["reading", "read", "pending"];
 
@@ -695,7 +706,7 @@ const bookOperations = books.map((book) => {
   const { _id, ...fields } = book;
   return {
     updateOne: {
-      filter: { clientId: fields.clientId },
+      filter: { accountId: fields.accountId, clientId: fields.clientId },
       update: { $set: fields, $setOnInsert: { _id } },
       upsert: true,
     },
@@ -732,6 +743,7 @@ print(
 print(
   `reading_sessions: insertados ${sessionResult.upsertedCount}, actualizados ${sessionResult.modifiedCount}`,
 );
+print(`metadatos de Google Books: ${conMetadatosReales} de ${books.length} libros`);
 
 const stored = db.books.find({}, { clientId: 1, title: 1 }).sort({ clientId: 1 }).toArray();
 print(`inventario de clientId sembrados (${stored.length}, todos UUID v4 deterministas):`);

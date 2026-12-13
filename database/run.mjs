@@ -1,33 +1,5 @@
 #!/usr/bin/env node
-// database/run.mjs — ejecutor en Node puro de los scripts mongosh de database/.
-//
-// Reemplaza a database/run.sh + compose.yaml: sin Docker y sin mongosh, los
-// scripts corren tal cual contra MongoDB Atlas (el despliegue acordado).
-//
-// Comandos:
-//   schema        aplica los validadores $jsonSchema (database/schema/0*.js)
-//   seed          carga la semilla idempotente (database/seed/seed.js)
-//   reject        prueba que los validadores rechacen lo inválido
-//                 (database/schema/probar-rechazo.js)
-//   reset         vacía las colecciones (database/reset.js)
-//   all           schema → seed
-//   --self-check  verificación sin red del puente y del parseo de database/**/*.js
-//
-// Invocación exacta. La cadena de conexión vive solo en el .env del backend;
-// este archivo no abre ni parsea ningún .env: eso lo hace Node.
-//   node --env-file=apps/api/.env database/run.mjs all
-//   node database/run.mjs --self-check
-//
-// Variables de entorno: MONGO_URI (obligatoria), MONGODB_DB (opcional;
-// por defecto "bookshelf").
-//
-// Cómo funciona: los scripts están escritos al estilo mongosh (síncronos:
-// try/catch alrededor de insertOne, conteos interpolados en strings), pero el
-// driver de Node es asíncrono. Un worker thread posee el MongoClient y un
-// puente SharedArrayBuffer + Atomics convierte cada llamada en síncrona para
-// el script. Cada .js corre en un contexto vm con globals de mongosh: db (un
-// Proxy que resuelve colecciones por nombre), ObjectId, ISODate, EJSON,
-// print y printjson.
+// Ejecutor en Node para los scripts mongosh de `database/` (ver `usage()`).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,14 +11,11 @@ import { EJSON, ObjectId as RealObjectId } from 'bson';
 const DB_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(DB_DIR);
 const DB_NAME_DEFAULT = 'bookshelf';
-const DATA_CAP = 8 * 1024 * 1024; // capacidad del puente por respuesta, en bytes
-const OP_TIMEOUT_MS = 5 * 60 * 1000; // techo por operación (red lenta incluida)
+const DATA_CAP = 8 * 1024 * 1024;
+const OP_TIMEOUT_MS = 5 * 60 * 1000;
 
 const relPath = (file) => path.relative(ROOT, file).split(path.sep).join('/');
 
-// ---------------------------------------------------------------------------
-// Worker del puente: posee el MongoClient y resuelve una operación por vez.
-// ---------------------------------------------------------------------------
 const WORKER_SOURCE = String.raw`
 'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
@@ -220,6 +189,7 @@ async function handle(msg) {
       if (options.limit != null) cursor = cursor.limit(options.limit);
       if (options.skip != null) cursor = cursor.skip(options.skip);
       if (options.hint) cursor = cursor.hint(options.hint);
+      if (options.maxTimeMS != null) cursor = cursor.maxTimeMS(Number(options.maxTimeMS));
       if (msg.final === 'explain') {
         reply(true, await cursor.explain.apply(cursor, msg.finalArgs || []));
       } else {
@@ -236,9 +206,6 @@ async function handle(msg) {
 parentPort.on('message', (msg) => { handle(msg); });
 `;
 
-// ---------------------------------------------------------------------------
-// Puente (lado main): script síncrono + worker asíncrono.
-// ---------------------------------------------------------------------------
 class Bridge {
   static async start(uri, dbName) {
     const sig = new SharedArrayBuffer(8);
@@ -322,9 +289,6 @@ function toNumbers(value) {
   return value;
 }
 
-// ---------------------------------------------------------------------------
-// Globals de mongosh.
-// ---------------------------------------------------------------------------
 const DB_METHODS = new Set([
   'command', 'runCommand', 'getCollectionNames', 'getCollectionInfos',
   'listCollections', 'createCollection', 'dropCollection', 'dropDatabase',
@@ -394,15 +358,12 @@ function makeCollectionProxy(collName, call) {
   });
 }
 
-// Para una propiedad que no es método del Db, db.<prop> es la colección: así
-// db.books.insertMany(...) funciona como en mongosh.
 function makeDbProxy(call) {
   return new Proxy({}, {
     get(_target, prop) {
       if (typeof prop !== 'string') return undefined;
       if (prop === 'then') return undefined;
-      // mongosh devuelve un objeto Collection; acá es el mismo proxy que db.<colección>,
-      // porque el puente solo puede devolver valores planos.
+      // Devuelve el mismo proxy que `db.<colección>` porque el puente solo serializa valores planos.
       if (prop === 'getCollection' || prop === 'collection') {
         return (name) => makeCollectionProxy(String(name), call);
       }
@@ -412,7 +373,6 @@ function makeDbProxy(call) {
   });
 }
 
-// Formato mongosh: ObjectId("..."), ISODate("..."), claves sin comillas.
 function shellFormat(value, indent = 0) {
   const pad = ' '.repeat(indent);
   if (value === null) return 'null';
@@ -444,24 +404,15 @@ function makeGlobals(call) {
   const db = makeDbProxy(call);
   const print = (...args) => console.log(...args.map((a) => (typeof a === 'string' ? a : shellFormat(a))));
 
-  // Patrones compartidos por los validadores de database/schema/0*.js: cada
-  // archivo los declaraba por su cuenta con el mismo valor; acá viven una sola
-  // vez y se entregan a los scripts por el global patrones.
   const patrones = {
     UUID_PATTERN: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-    AUTHOR_KEY_PATTERN: "^[a-z0-9.,'-]+( [a-z0-9.,'-]+)*$",
+    AUTHOR_KEY_PATTERN: "^[\\p{L}\\p{N}.,'-]+( [\\p{L}\\p{N}.,'-]+)*$",
     ISBN_PATTERN: "^[0-9]{13}$",
     SHA256_PATTERN: "^[0-9a-f]{64}$",
   };
 
-  // Alta o actualización del validador de una colección: create si la colección
-  // no existe, collMod si ya está. Es el bloque idéntico que repetían los cinco
-  // archivos de database/schema/0*.js; el throw de la guarda es el mismo texto
-  // que ellos ya usaban.
   const aplicarValidador = (nombreColeccion, validator) => {
     if (!db.getCollectionNames().includes(nombreColeccion)) {
-      // El validador se aplica con el comando `create`, el mismo camino que ya
-      // se verificó llevando el documento entero hasta el servidor.
       db.runCommand({
         create: nombreColeccion,
         validator,
@@ -503,13 +454,10 @@ function makeGlobals(call) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Ejecución de scripts y comandos.
-// ---------------------------------------------------------------------------
-function runScript(bridge, file) {
+function runScript(bridge, file, extra = {}) {
   const code = fs.readFileSync(file, 'utf8');
   const script = new vm.Script(code, { filename: file });
-  const context = vm.createContext(makeGlobals((op) => bridge.call(op)));
+  const context = vm.createContext({ ...makeGlobals((op) => bridge.call(op)), ...extra });
   script.runInContext(context);
   return context;
 }
@@ -555,7 +503,7 @@ async function runCommand(command) {
       const rel = relPath(file);
       console.log('== ' + rel + ' ==');
       try {
-        runScript(bridge, file);
+        runScript(bridge, file, scriptGlobals(file));
       } catch (error) {
         console.error('database/run.mjs: falló ' + rel);
         console.error(error && error.stack ? error.stack : String(error));
@@ -568,9 +516,6 @@ async function runCommand(command) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// --self-check: todo sin red.
-// ---------------------------------------------------------------------------
 function listDatabaseScripts(dir = DB_DIR) {
   const found = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -670,9 +615,6 @@ function selfCheck() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// CLI.
-// ---------------------------------------------------------------------------
 async function main() {
   const command = process.argv[2];
   if (command === '--self-check' || command === 'self-check') {
