@@ -86,9 +86,17 @@ export function createBookService(deps: BookServiceDeps): BookService {
 
     async upsert(accountId, command) {
       const timestamp = now();
+      const incomingEditedAt = new Date(command.editedAt);
       const existing = await deps.repository.find(accountId, command.clientId);
 
+      // LWW por `editedAt`: un reintento viejo sin conexión no pisa una edición
+      // más reciente que ya llegó al servidor.
+      if (existing !== null && existing.editedAt.getTime() > incomingEditedAt.getTime()) {
+        return existing;
+      }
+
       const pairs: Array<{ name: string; nameKey: string }> = [];
+      const seenAuthorKeys = new Set<string>();
       for (const name of command.authors) {
         const trimmed = name.trim();
         if (trimmed === "") continue;
@@ -97,6 +105,8 @@ export function createBookService(deps: BookServiceDeps): BookService {
         if (nameKey === "") {
           throw new HttpError(400, "VALIDATION_ERROR", `Author name has no normalized key: ${trimmed}`);
         }
+        if (seenAuthorKeys.has(nameKey)) continue;
+        seenAuthorKeys.add(nameKey);
         pairs.push({ name: trimmed, nameKey });
       }
 
@@ -126,7 +136,7 @@ export function createBookService(deps: BookServiceDeps): BookService {
         status: command.status,
         rating: command.rating,
         notes: command.notes,
-        editedAt: new Date(command.editedAt),
+        editedAt: incomingEditedAt,
         deletedAt: command.deletedAt === null ? null : new Date(command.deletedAt),
         updatedAt: timestamp,
       };
