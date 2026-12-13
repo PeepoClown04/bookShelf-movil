@@ -3,30 +3,17 @@ import type { ComponentProps } from "react";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, type ThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, type ThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 import { Icon } from "./Icon";
 import { publishTabBarHeight, TAB_BAR_HEIGHT } from "./tab-bar-height";
 
-/** El piso se sigue exportando desde acá para no romper a quien ya lo importaba. */
-export { TAB_BAR_HEIGHT };
-
-/** Se deriva del propio `Tabs` para no depender de rutas internas de expo-router. */
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
 const ICON_SIZE = 24;
 const ACTION_SIZE = 56;
-
-/**
- * Techo de la etiqueta de pestaña. La barra no puede crecer sin límite con la
- * escala de fuente, y la etiqueta igual envuelve: nunca se recorta ni pierde un
- * carácter. El resto del contenido sigue escalando al 200 %.
- */
 const LABEL_MAX_SCALE = 1.4;
-
-/** La lectura ampliada se apaga sola: es una ayuda, no un estado que se cierre. */
 const REVEAL_MS = 2500;
 
-/** Etiquetas y familias de iconos. Una sola familia (Ionicons) y un solo estilo. */
 const TABS: Record<string, { label: string; icon: string; activeIcon: string }> = {
   index: { label: "Biblioteca", icon: "library-outline", activeIcon: "library" },
   buscar: { label: "Buscar", icon: "search-outline", activeIcon: "search" },
@@ -44,7 +31,6 @@ interface TabButtonProps {
   onLongPress: () => void;
 }
 
-/** Los mismos rótulos que pinta la barra: el grupo de pestañas no los repite. */
 export const TAB_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(TABS).map(([key, tab]) => [key, tab.label]),
 );
@@ -74,10 +60,6 @@ function TabButton({ label, icon, activeIcon, focused, colors, onPress, onLongPr
   );
 }
 
-/**
- * Cuatro destinos y una acción central: el centro no es un tab, abre el escáner
- * a pantalla completa, que necesita su visor y su reset de foco intactos.
- */
 export function BottomNav({ state, emitter, navigateToTab }: TabBarProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -91,6 +73,7 @@ export function BottomNav({ state, emitter, navigateToTab }: TabBarProps) {
   }, [revealedLabel]);
 
   const routes = state.routes.filter((route) => TABS[route.name] !== undefined);
+
   const half = Math.ceil(routes.length / 2);
   const left = routes.slice(0, half);
   const right = routes.slice(half);
@@ -131,7 +114,6 @@ export function BottomNav({ state, emitter, navigateToTab }: TabBarProps) {
   return (
     <View
       accessibilityRole="tablist"
-      // La altura depende de la escala de fuente: la barra la mide y la publica.
       onLayout={(event) => publishTabBarHeight(event.nativeEvent.layout.height)}
       style={[
         styles.bar,
@@ -192,12 +174,10 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
-    // La etiqueta envuelve a escalas grandes: el relleno absorbe las líneas extra.
+    gap: spacing.xs,
     paddingVertical: spacing.xs,
   },
-  tabLabel: { fontSize: 12, lineHeight: 16, textAlign: "center" },
-  // La capa sube por su propia altura, incluida la separación con la barra.
+  tabLabel: { ...typography.tabLabel, textAlign: "center" },
   revealAnchor: {
     position: "absolute",
     top: 0,
@@ -215,7 +195,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   revealLabel: { textAlign: "center" },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: DISABLED_OPACITY },
   action: {
     width: ACTION_SIZE,
     height: ACTION_SIZE,

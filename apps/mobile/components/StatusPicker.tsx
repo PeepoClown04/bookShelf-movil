@@ -1,6 +1,6 @@
 import { READING_STATE_LABELS, READING_STATES, type ReadingState } from "@bookshelf/shared";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 
 interface Props {
   value: ReadingState;
@@ -8,7 +8,6 @@ interface Props {
   error: string | undefined;
 }
 
-/** Los tres estados de lectura. El seleccionado se distingue por color y por semántica. */
 export function StatusPicker({ value, onChange, error }: Props) {
   const colors = useThemeColors();
 
@@ -70,5 +69,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.sm,
   },
-  pressed: { opacity: 0.7 },
+  pressed: { opacity: DISABLED_OPACITY },
 });

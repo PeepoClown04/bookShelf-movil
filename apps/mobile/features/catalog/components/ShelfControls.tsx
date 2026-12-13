@@ -1,17 +1,14 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@/components/Icon";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 import type { OrderMode } from "../lib/order";
 import { OrderControl, ORDER_LABELS } from "./OrderControl";
 
-/** Qué panel está desplegado. La pantalla es la dueña de este estado. */
 export type ControlPanel = "filters" | "order" | null;
 
 interface Props {
-  /** El rótulo del disparador de filtros, con el número de filtros puestos. */
   filtersLabel: string;
-  /** Los controles de filtro los elige la pantalla: la fila es de la estantería. */
   filters: ReactNode;
   order: OrderMode;
   onOrderChange: (order: OrderMode) => void;
@@ -19,14 +16,6 @@ interface Props {
   onToggle: (panel: Exclude<ControlPanel, null>) => void;
 }
 
-/**
- * El control del estante en una sola fila: filtros y orden se despliegan a
- * demanda y el alto que sobra se lo queda la estantería. Se ve un botón por
- * cosa y nada más.
- *
- * No guarda estado propio: el panel abierto lo decide la pantalla, igual que el
- * orden y la consulta.
- */
 export function ShelfControls({ filtersLabel, filters, order, onOrderChange, open, onToggle }: Props) {
   return (
     <View style={styles.wrap}>
@@ -43,8 +32,6 @@ export function ShelfControls({ filtersLabel, filters, order, onOrderChange, ope
         />
       </View>
 
-      {/* El panel crece debajo de la fila y no encima de la lista: la estantería se
-          corre, no se tapa. */}
       {open === "filters" ? <View style={styles.panel}>{filters}</View> : null}
       {open === "order" ? (
         <View style={styles.panel}>
@@ -52,7 +39,6 @@ export function ShelfControls({ filtersLabel, filters, order, onOrderChange, ope
             order={order}
             onChange={(next) => {
               onOrderChange(next);
-              // Elegir cierra el panel: la acción ya surtió efecto y estorba abierto.
               onToggle("order");
             }}
           />
@@ -97,5 +83,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   label: { fontWeight: "600" },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: DISABLED_OPACITY },
 });

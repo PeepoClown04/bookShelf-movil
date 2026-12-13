@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { Icon } from "@/components/Icon";
-import { MIN_TOUCH_TARGET, spacing, typography, useThemeColors } from "@/lib/theme";
+import { DISABLED_OPACITY, MIN_TOUCH_TARGET, spacing, typography, useThemeColors } from "@/lib/theme";
 
 interface Props {
   value: number | null;
@@ -8,25 +8,21 @@ interface Props {
   error?: string;
 }
 
-/** Acción de accesibilidad que borra la valoración desde el grupo ajustable. */
 export const RATING_CLEAR_ACTION = "clear";
 
 const STARS = [1, 2, 3, 4, 5] as const;
 const label = (value: number) => `${String(value).replace(".", ",")} de 5 estrellas`;
 const HINT = "Desliza hacia arriba o hacia abajo para ajustar de media en media estrella, con un mínimo de una.";
 
-/** Ajuste desde el lector: medio punto, entre 1 y 5; sin valor empieza en 1. Null es «sin cambio». */
 function adjusted(value: number | null, step: number): number | null {
   if (value === null) return 1;
   const next = value + step;
   return next < 1 || next > 5 ? null : next;
 }
 
-/** Una segunda pulsación en la estrella elegida alterna la media estrella. */
 export function StarRating({ value, onChange, error }: Props) {
   const colors = useThemeColors();
   const description = value === null ? "Sin valoración" : `Valoración: ${label(value)}`;
-  // Las acciones del lector mueven el mismo valor que los toques; en los bordes no llaman.
   const onAction = (event: AccessibilityActionEvent) => {
     if (!onChange) return;
     const action = event.nativeEvent.actionName;
@@ -39,14 +35,10 @@ export function StarRating({ value, onChange, error }: Props) {
   };
   return (
     <View style={styles.container}>
-      {/* La etiqueta y la instrucción se siguen viendo, pero el lector las recibe a
-          través del grupo: así el valor no se lee dos veces. */}
       {onChange ? (
         <Text style={[typography.label, { color: colors.text }]} accessible={false}
           importantForAccessibility="no">Valoración</Text>
       ) : null}
-      {/* Un solo punto de foco: el grupo anuncia el valor y expone las acciones; los
-          toques directos de cada estrella quedan fuera del foco del lector. */}
       <View style={styles.stars} accessible
         accessibilityRole={onChange ? "adjustable" : "text"}
         accessibilityLabel={onChange ? "Valoración" : description}
@@ -61,7 +53,7 @@ export function StarRating({ value, onChange, error }: Props) {
         {STARS.map((star) => {
           const name = value !== null && value >= star ? "star"
             : value !== null && value >= star - 0.5 ? "star-half" : "star-outline";
-          const icon = <Icon name={name} size={20} color={colors.primary} />;
+          const icon = <Icon name={name} size={20} color={colors.accent} />;
           if (!onChange) return <View key={star}>{icon}</View>;
           const next = value === star && star > 1 ? star - 0.5 : star;
           return (
@@ -81,7 +73,8 @@ export function StarRating({ value, onChange, error }: Props) {
           </Text>
           {value !== null ? (
             <Pressable onPress={() => onChange(null)} accessible={false}
-              importantForAccessibility="no-hide-descendants" style={styles.clear}>
+              importantForAccessibility="no-hide-descendants"
+              style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
               <Text style={[typography.label, { color: colors.primary }]}>Quitar valoración</Text>
             </Pressable>
           ) : null}
@@ -97,5 +90,5 @@ const styles = StyleSheet.create({
   stars: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
   touch: { minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET, alignItems: "center", justifyContent: "center" },
   clear: { minHeight: MIN_TOUCH_TARGET, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: spacing.sm },
-  pressed: { opacity: 0.7 },
+  pressed: { opacity: DISABLED_OPACITY },
 });
