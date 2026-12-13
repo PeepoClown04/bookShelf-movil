@@ -4,22 +4,14 @@ import { motion, PULSE_MIN_OPACITY, useReducedMotion } from "@/lib/motion";
 import { radius, spacing, useThemeColors } from "@/lib/theme";
 import { COVER_RATIO } from "./BookTile";
 
-/** Dos filas de tres: la primera carga tiene la forma de la grilla que viene. */
 const PLACEHOLDERS = 6;
-
-/** Buscar lista filas de resultado: cinco alcanzan para el primer segundo. */
 const ROWS = 5;
 
-/**
- * La grilla necesita el ancho de una ficha; las filas de resultados y la
- * tarjeta de métrica ocupan el ancho disponible y por eso no lo piden.
- */
 type Props =
   | { width: number; variant?: "grid" }
   | { variant: "rows" }
   | { variant: "metric" };
 
-/** Los huecos de la primera carga: pulsan en vez de girar. */
 export function ShelfSkeleton(props: Props) {
   const colors = useThemeColors();
   const reduced = useReducedMotion();
@@ -77,7 +69,13 @@ export function ShelfSkeleton(props: Props) {
     <Animated.View
       style={[styles.grid, { opacity: pulse }]}
       accessible
-      accessibilityLabel="Cargando la biblioteca"
+  accessibilityLabel={
+        props.variant === "rows"
+          ? "Cargando los resultados de la búsqueda"
+          : props.variant === "metric"
+            ? "Cargando tu progreso"
+            : "Cargando la biblioteca"
+      }
       accessibilityState={{ busy: true }}
     >
       {placeholders}
@@ -99,7 +97,6 @@ const styles = StyleSheet.create({
   line: { height: spacing.sm, borderRadius: radius.sm },
   lineShort: { width: "60%" },
   row: { width: "100%", flexDirection: "row", alignItems: "center", gap: spacing.md },
-  // 48×72: la portada chica de la fila de resultados de buscar.
   rowCover: { width: 48, height: 72, borderRadius: radius.sm },
   rowText: { flex: 1, gap: spacing.sm },
   metric: { width: "100%", gap: spacing.xs, padding: spacing.md, borderRadius: radius.md },

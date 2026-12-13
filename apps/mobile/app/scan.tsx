@@ -1,9 +1,10 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
 import * as Haptics from "expo-haptics";
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { Stack, useFocusEffect, useNavigation, useRouter, type Href, type NativeStackNavigationProp } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
 import { useBatch } from "@/features/catalog/lib/use-batch";
+import { useCaptures } from "@/features/catalog/lib/captures";
 import { listReviewable } from "@/features/catalog/lib/pending-review";
 import { CameraPermissionGate } from "@/components/CameraPermissionGate";
 import { FramingMask } from "@/features/search/scan/components/FramingMask";
@@ -16,8 +17,10 @@ import { cameraColors } from "@/lib/theme";
 
 export default function ScanScreen() {
   const router = useRouter();
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const [permission, requestPermission, getPermission] = useCameraPermissions();
-  const { scan, savedCount, notice, pending, catalogError, refetchCatalog } = useBatch();
+  const { scan, clearNotice, savedCount, notice, catalogError, refetchCatalog } = useBatch();
+  const pendingCount = listReviewable(useCaptures()).length;
 
   // El ref guarda la racha de confirmacion sin provocar un render por lectura:
   // onBarcodeScanned dispara decenas de veces por segundo, y el estado de React
@@ -25,25 +28,55 @@ export default function ScanScreen() {
   const sessionRef = useRef<ScanSessionState>(newSession());
   const [session, setSession] = useState<ScanSessionState>(sessionRef.current);
   const [torch, setTorch] = useState(false);
-  // El último código aceptado: si la persona elige «Ingresar a mano», el ISBN que
-  // acaba de leer no se pierde y no tiene que teclearlo otra vez.
   const lastCodeRef = useRef<string | null>(null);
-  // La cámara solo vive mientras esta pantalla tiene el foco: registro y
-  // pendientes se abren encima y el sensor no puede quedarse encendido debajo.
+  // La lectura y la linterna se apagan en cuanto la pantalla pierde foco; la vista
+  // de cámara espera a que termine la transición de salida para no dar un pantallazo
+  // negro ni bloquear el hilo de UI al volver.
   const [focused, setFocused] = useState(true);
+  const [cameraMounted, setCameraMounted] = useState(true);
+  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Cada visita al visor empieza una sesión de lectura limpia.
   useFocusEffect(
     useCallback(() => {
+      if (releaseTimerRef.current !== null) {
+        clearTimeout(releaseTimerRef.current);
+        releaseTimerRef.current = null;
+      }
       sessionRef.current = newSession();
       lastCodeRef.current = null;
+      clearNotice();
       setSession(sessionRef.current);
-      // La linterna no sobrevive a la visita: dejarla encendida ciega al volver.
       setTorch(false);
       setFocused(true);
-      return () => setFocused(false);
-    }, []),
+      setCameraMounted(true);
+      return () => {
+        setFocused(false);
+        releaseTimerRef.current = setTimeout(() => {
+          releaseTimerRef.current = null;
+          setCameraMounted(false);
+        }, 400);
+      };
+    }, [clearNotice]),
   );
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("transitionEnd", (event) => {
+      if (event.data.closing && !navigation.isFocused()) {
+        if (releaseTimerRef.current !== null) {
+          clearTimeout(releaseTimerRef.current);
+          releaseTimerRef.current = null;
+        }
+        setCameraMounted(false);
+      }
+    });
+    return () => {
+      unsubscribe();
+      if (releaseTimerRef.current !== null) {
+        clearTimeout(releaseTimerRef.current);
+        releaseTimerRef.current = null;
+      }
+    };
+  }, [navigation]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
@@ -54,21 +87,26 @@ export default function ScanScreen() {
 
   const handleBarcodeScanned = useCallback(
     (result: BarcodeScanningResult) => {
-      const reading = readCode(sessionRef.current, result.data);
+      const prev = sessionRef.current;
+      const reading = readCode(prev, result.data);
       sessionRef.current = reading.next;
-      setSession(reading.next);
+      const visualChanged =
+        reading.capture !== null ||
+        reading.next.busy !== prev.busy ||
+        reading.next.awaitingNext !== prev.awaitingNext ||
+        reading.next.rejection !== prev.rejection ||
+        confirmationProgress(reading.next.policy) !== confirmationProgress(prev.policy);
+      if (visualChanged) setSession(reading.next);
 
       if (reading.capture === null) return;
       lastCodeRef.current = reading.capture;
 
-      // Esta vibración confirma la lectura aceptada; la de la escritura llega aparte.
       hapticSelect();
 
-      // La finalización habilita el botón, pero nunca rearma la cámara sola.
       const capturedSession = reading.next;
       void scan(reading.capture).then((outcome) => {
-        // Ignorar una finalización de una visita anterior al visor.
         if (sessionRef.current !== capturedSession) return;
+        if (outcome.status === "saved") lastCodeRef.current = null;
         sessionRef.current = finishScan(sessionRef.current);
         setSession(sessionRef.current);
         const feedback = captureFeedback(outcome);
@@ -86,14 +124,17 @@ export default function ScanScreen() {
 
   if (!permission) {
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator
-          size="large"
-          color={cameraColors.text}
-          accessibilityRole="progressbar"
-          accessibilityLabel="Preparando la cámara"
-        />
-      </View>
+      <>
+        <Stack.Screen options={{ title: "Escanear" }} />
+        <View style={styles.loading}>
+          <ActivityIndicator
+            size="large"
+            color={cameraColors.text}
+            accessibilityRole="progressbar"
+            accessibilityLabel="Preparando la cámara"
+          />
+        </View>
+      </>
     );
   }
 
@@ -104,6 +145,7 @@ export default function ScanScreen() {
         <CameraPermissionGate
           canAskAgain={permission.canAskAgain}
           onRequest={() => void requestPermission()}
+          onManualEntry={() => router.navigate("/register" as Href)}
         />
       </>
     );
@@ -113,13 +155,13 @@ export default function ScanScreen() {
     <>
       <Stack.Screen options={{ title: "Escanear" }} />
       <View style={styles.container}>
-        {focused ? (
+        {cameraMounted ? (
           <CameraView
             style={StyleSheet.absoluteFill}
             facing="back"
-            enableTorch={torch}
+            enableTorch={focused && torch}
             barcodeScannerSettings={{ barcodeTypes: ["ean13"] }}
-            onBarcodeScanned={session.busy ? undefined : handleBarcodeScanned}
+            onBarcodeScanned={focused && !session.busy ? handleBarcodeScanned : undefined}
           />
         ) : null}
 
@@ -132,12 +174,14 @@ export default function ScanScreen() {
           torch={torch}
           onToggleTorch={() => setTorch((value) => !value)}
           onScanNext={() => {
+            lastCodeRef.current = null;
+            clearNotice();
             sessionRef.current = readNext(sessionRef.current);
             setSession(sessionRef.current);
           }}
-          pendingCount={listReviewable(pending).length}
-          onOpenPending={() => router.navigate("/pending" as Href)}
           savedCount={savedCount}
+          pendingCount={pendingCount}
+          onOpenPending={() => router.navigate("/pending" as Href)}
           notice={notice}
           catalogError={catalogError}
           onRetryCatalog={() => void refetchCatalog()}

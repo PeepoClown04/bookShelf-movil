@@ -32,24 +32,20 @@ const NOTICE_MESSAGES: Record<CaptureNotice, string> = {
 interface Props {
   busy: boolean;
   awaitingNext: boolean;
-  /** Lecturas confirmadas de la racha en curso: 0 la oculta, el umbral la completa. */
   confirmed: number;
-  /** Con poca luz no hay lectura posible: la linterna es parte del visor, no un extra. */
   torch: boolean;
   onToggleTorch: () => void;
   onScanNext: () => void;
   savedCount: number;
-  pendingCount: number;
+  pendingCount?: number;
   onOpenPending: () => void;
   notice: CaptureNotice | null;
-  /** Catálogo no disponible: no se sabe si un libro «ya lo tienes». */
   catalogError?: boolean;
   onRetryCatalog?: () => void;
   rejection: IsbnRejection | null;
   onManualEntry: () => void;
 }
 
-/** El avance de la confirmación: tres huecos que se llenan con lecturas idénticas. */
 function ConfirmationStreak({ confirmed }: { confirmed: number }) {
   return (
     <View style={styles.streak}>
@@ -68,10 +64,9 @@ function ConfirmationStreak({ confirmed }: { confirmed: number }) {
   );
 }
 
-/** Textos y acciones sobre el visor. La pantalla decide el comportamiento; esto solo lo muestra. */
 export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorch, onScanNext, savedCount, pendingCount, onOpenPending, notice, catalogError = false, onRetryCatalog, rejection, onManualEntry }: Props) {
   const insets = useSafeAreaInsets();
-  // Un solo mensaje manda: si hubo fallo, no se anuncia además un recuento.
+  const hasPending = (pendingCount ?? savedCount) > 0;
   const alert =
     rejection !== null ? REJECTION_MESSAGES[rejection]
     : catalogError
@@ -89,8 +84,6 @@ export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorc
       ]}
       pointerEvents="box-none"
     >
-      {/* Cambia en caliente mientras la persona apunta a un código: sin región
-          viva, el lector anuncia la ayuda inicial y nunca el resultado. */}
       <Text style={styles.help} accessibilityRole="text" accessibilityLiveRegion="polite">
         {busy
           ? "Guardando el libro…"
@@ -99,20 +92,14 @@ export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorc
             : "Apunta al código de barras del libro."}
       </Text>
 
-      {/* La racha se retira al confirmar la lectura: si no, dice «3 de 3» a la vez
-          que el aviso de que no se pudo guardar. */}
       {confirmed === 0 || busy || awaitingNext ? null : <ConfirmationStreak confirmed={confirmed} />}
 
-      {/* Los avisos van arriba y con velo: abajo caían sobre el encuadre, sobre
-          una foto, sin fondo que los hiciera legibles. */}
       {alert === null ? null : (
-        <Text style={styles.alert} accessibilityRole="alert">
+        <Text style={styles.alert} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {alert}
         </Text>
       )}
 
-      {/* Con el catálogo caído la racha no celebra: la misma acción de siempre
-          vuelve a pedir el catálogo y el aviso dice la verdad. */}
       {catalogError && onRetryCatalog !== undefined ? (
         <Pressable
           onPress={onRetryCatalog}
@@ -127,47 +114,34 @@ export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorc
       <View style={styles.spacer} pointerEvents="none" />
 
       <View style={styles.actions}>
-        {/* La linterna se usa mientras se escanea: va abajo y a la derecha, al
-            alcance del pulgar, en la misma fila que el atajo a pendientes. */}
-        <View style={styles.topRow}>
-          <Pressable
-            onPress={onToggleTorch}
-            accessibilityRole="button"
-            accessibilityLabel={torch ? "Apagar la linterna" : "Encender la linterna"}
-            accessibilityState={{ selected: torch }}
-            style={({ pressed }) => [styles.torchButton, torch && styles.torchOn, pressed && styles.pressed]}
-          >
-            <Icon
-              name={torch ? "flashlight" : "flashlight-outline"}
-              size={20}
-              color={cameraColors.text}
-            />
-          </Pressable>
-          {pendingCount > 0 ? (
-            <Pressable
-              onPress={onOpenPending}
-              accessibilityRole="button"
-              accessibilityLabel={`Ver ${pendingCount} pendientes`}
-              style={({ pressed }) => [styles.pendingExit, pressed && styles.pressed]}
-            >
-              <Text style={styles.exitText}>{`Pendientes (${pendingCount})`}</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <Pressable
+          onPress={onToggleTorch}
+          accessibilityRole="button"
+          accessibilityLabel={torch ? "Apagar la linterna" : "Encender la linterna"}
+          accessibilityState={{ selected: torch }}
+          style={({ pressed }) => [styles.torchButton, torch && styles.torchOn, pressed && styles.pressed]}
+        >
+          <Icon
+            name={torch ? "flashlight" : "flashlight-outline"}
+            size={20}
+            color={cameraColors.text}
+          />
+        </Pressable>
 
-        {awaitingNext ? (
+        {hasPending ? (
           <Pressable
             onPress={onOpenPending}
             accessibilityRole="button"
             accessibilityLabel="Ver los pendientes"
             style={({ pressed }) => [styles.manualButton, styles.primaryButton, pressed && styles.pressed]}
           >
-            <Text style={[styles.manualButtonText, styles.primaryText]}>Ver los pendientes</Text>
+            <View style={styles.manualButtonRow}>
+              <Icon name="list-outline" size={18} color={cameraColors.background} />
+              <Text style={[styles.manualButtonText, styles.primaryText]}>Ver los pendientes</Text>
+            </View>
           </Pressable>
         ) : null}
 
-        {/* Las dos secundarias comparten fila: el bloque baja lo suficiente para no
-            meterse en el encuadre. */}
         <View style={styles.secondaryRow}>
           {awaitingNext ? (
             <Pressable
@@ -176,7 +150,10 @@ export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorc
               accessibilityLabel="Escanear siguiente"
               style={({ pressed }) => [styles.manualButton, styles.secondButton, pressed && styles.pressed]}
             >
-              <Text style={styles.manualButtonText}>Escanear siguiente</Text>
+              <View style={styles.manualButtonRow}>
+                <Icon name="scan-outline" size={18} color={cameraColors.text} />
+                <Text style={styles.manualButtonText}>Escanear siguiente</Text>
+              </View>
             </Pressable>
           ) : null}
           <Pressable
@@ -185,7 +162,10 @@ export function ScanOverlay({ busy, awaitingNext, confirmed, torch, onToggleTorc
             accessibilityLabel="Ingresar el ISBN a mano"
             style={({ pressed }) => [styles.manualButton, styles.secondButton, pressed && styles.pressed]}
           >
-            <Text style={styles.manualButtonText}>Ingresar el ISBN a mano</Text>
+            <View style={styles.manualButtonRow}>
+              <Icon name="keypad-outline" size={18} color={cameraColors.text} />
+              <Text style={styles.manualButtonText}>Ingresar el ISBN a mano</Text>
+            </View>
           </Pressable>
         </View>
       </View>
@@ -205,18 +185,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   spacer: { flex: 1 },
-  topRow: {
-    // Fila invertida: la linterna queda en el extremo derecho, donde el pulgar
-    // llega sin soltar el teléfono, y el atajo a pendientes se corre a su izquierda.
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "space-between",
-    alignSelf: "stretch",
-    gap: spacing.sm,
-  },
   secondaryRow: { flexDirection: "row", alignSelf: "stretch", gap: spacing.md },
   secondButton: { flex: 1 },
-  // Los segmentos son de 4 px: sin velo propio desaparecen sobre una foto.
   streak: {
     alignItems: "center",
     gap: spacing.xs,
@@ -229,23 +199,23 @@ const styles = StyleSheet.create({
   segments: { flexDirection: "row", gap: spacing.xs },
   segment: { width: 28, height: 4, borderRadius: radius.full },
   segmentOn: { backgroundColor: cameraColors.text },
-  // Sin relleno pero con contorno: el hueco que falta también se ve sobre el visor.
   segmentOff: { borderWidth: 1, borderColor: cameraColors.text },
-  streakText: { fontSize: typography.caption.fontSize, color: cameraColors.text, fontWeight: "600" },
+  streakText: { ...typography.label, color: cameraColors.text },
   actions: { gap: spacing.md, alignSelf: "stretch", alignItems: "center" },
-  pendingExit: { minHeight: MIN_TOUCH_TARGET, justifyContent: "center", paddingHorizontal: spacing.md },
-  exitText: { color: cameraColors.text, fontSize: typography.caption.fontSize },
   primaryButton: { backgroundColor: cameraColors.text },
   primaryText: { color: cameraColors.background },
   help: {
-    fontSize: typography.body.fontSize,
+    ...typography.bodyStrong,
     color: cameraColors.text,
     textAlign: "center",
-    fontWeight: "600",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: CAMERA_SCRIM,
+    overflow: "hidden",
   },
-  // 16 y no 14: es la frase que explica qué pasó, y el mínimo de cuerpo del curso.
   alert: {
-    fontSize: typography.body.fontSize,
+    ...typography.body,
     color: cameraColors.text,
     textAlign: "center",
     marginTop: spacing.md,
@@ -264,10 +234,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: cameraColors.text,
   },
+  manualButtonRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   manualButtonText: {
+    ...typography.bodyStrong,
     color: cameraColors.text,
-    fontSize: typography.body.fontSize,
-    fontWeight: "600",
   },
   catalogRetry: {
     minHeight: MIN_TOUCH_TARGET,
@@ -280,10 +250,9 @@ const styles = StyleSheet.create({
     borderColor: cameraColors.text,
   },
   pressed: { opacity: DISABLED_OPACITY },
-  // Encendida se marca con el borde, no con relleno: el velo ya no deja ver el fondo.
   torchOn: { borderWidth: 2 },
-  // Compacta y a la derecha: es un control de tercer nivel y no debe ocupar una fila.
   torchButton: {
+    alignSelf: "flex-end",
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
     alignItems: "center",

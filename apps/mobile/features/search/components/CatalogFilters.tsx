@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Icon } from "@/components/Icon";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 import type { SearchQuery } from "@/lib/query.js";
 import { StatusFilter } from "./StatusChips";
 import { YearFilter } from "./YearFilter";
@@ -13,22 +13,17 @@ interface Props {
   onChange: (query: SearchQuery) => void;
 }
 
-/** Búsqueda y filtros sobre el catálogo que ya trajo el API: no vuelven a consultar la red. */
 export function CatalogFilters({ query, years, onChange }: Props) {
   const colors = useThemeColors();
-  // Limpiar es una acción sobre el texto: sin texto no hay nada que limpiar.
   const hasText = query.text !== "";
 
   return (
     <View style={styles.container}>
       <View style={[styles.field, { borderColor: colors.border }]}>
-        {/* La lupa decora: el campo ya se anuncia como buscador. */}
         <Icon name="search" size={18} color={colors.textMuted} />
         <TextInput
           value={query.text}
           onChangeText={(text) => onChange({ ...query, text })}
-          // La ayuda vive en el campo, no en una línea aparte: el mismo texto dicho
-          // una vez y una línea más de resultados en pantalla.
           placeholder="Por título, autor o ISBN"
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Buscar en tu biblioteca"
@@ -45,7 +40,6 @@ export function CatalogFilters({ query, years, onChange }: Props) {
             accessibilityLabel="Limpiar la búsqueda"
             style={({ pressed }) => [styles.clear, pressed && styles.pressed]}
           >
-            {/* El icono decora; el nombre accesible lo pone el control. */}
             <Icon name="close" size={20} color={colors.textMuted} />
           </Pressable>
         ) : null}
@@ -81,5 +75,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: DISABLED_OPACITY },
 });

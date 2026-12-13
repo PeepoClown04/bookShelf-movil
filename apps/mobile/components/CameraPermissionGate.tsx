@@ -6,10 +6,10 @@ import { spacing, typography, useThemeColors } from "@/lib/theme";
 interface Props {
   canAskAgain: boolean;
   onRequest: () => void;
+  onManualEntry?: () => void;
 }
 
-/** Explica para que se usa la cámara antes de disparar el dialogo del sistema. */
-export function CameraPermissionGate({ canAskAgain, onRequest }: Props) {
+export function CameraPermissionGate({ canAskAgain, onRequest, onManualEntry }: Props) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
 
@@ -24,8 +24,8 @@ export function CameraPermissionGate({ canAskAgain, onRequest }: Props) {
         },
       ]}
     >
-      <Text style={[styles.title, { color: colors.text }]}>BookShelf necesita la cámara</Text>
-      <Text style={[styles.body, { color: colors.textMuted }]}>
+      <Text style={[typography.heading, styles.centered, { color: colors.text }]}>BookShelf necesita la cámara</Text>
+      <Text style={[typography.body, styles.centered, { color: colors.textMuted }]}>
         La cámara solo se usa mientras escaneas el código de barras. No se guarda ninguna imagen
         ni se envía a ningún servidor.
       </Text>
@@ -42,9 +42,21 @@ export function CameraPermissionGate({ canAskAgain, onRequest }: Props) {
         accessibilityLabel={
           canAskAgain ? "Permitir el acceso a la cámara" : "Abrir los ajustes del sistema"
         }
+        icon={canAskAgain ? "camera-outline" : "settings-outline"}
         variant="primary"
         style={styles.button}
       />
+
+      {onManualEntry === undefined ? null : (
+        <Button
+          label="Ingresar el ISBN a mano"
+          onPress={onManualEntry}
+          accessibilityLabel="Ingresar el ISBN a mano"
+          icon="keypad-outline"
+          variant="secondary"
+          style={styles.button}
+        />
+      )}
     </View>
   );
 }
@@ -57,7 +69,6 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.lg,
   },
-  title: { fontSize: typography.heading.fontSize, fontWeight: "700", textAlign: "center" },
-  body: { fontSize: typography.body.fontSize, textAlign: "center", lineHeight: 22 },
+  centered: { textAlign: "center" },
   button: { marginTop: spacing.md },
 });

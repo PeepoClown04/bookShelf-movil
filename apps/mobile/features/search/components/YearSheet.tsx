@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 
 interface Props {
   visible: boolean;
@@ -14,7 +15,6 @@ interface Props {
   onClose: () => void;
 }
 
-/** Hoja inferior con la lista completa de años: es lo que crece con el catálogo. */
 export function YearSheet({ visible, years, selected, onSelect, onApply, onClear, onClose }: Props) {
   const colors = useThemeColors();
   const [term, setTerm] = useState("");
@@ -73,30 +73,20 @@ export function YearSheet({ visible, years, selected, onSelect, onApply, onClear
       />
 
       <View style={styles.actions}>
-        <Pressable
-          onPress={onClear}
-          accessibilityRole="button"
+        <Button
+          label="Cualquier año"
+          variant="secondary"
           accessibilityLabel="Quitar el filtro de año"
-          style={({ pressed }) => [
-            styles.action,
-            { borderColor: colors.border },
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={[typography.label, { color: colors.text }]}>Cualquier año</Text>
-        </Pressable>
-        <Pressable
-          onPress={onApply}
-          accessibilityRole="button"
+          onPress={onClear}
+          style={styles.action}
+        />
+        <Button
+          label="Listo"
+          variant="primary"
           accessibilityLabel="Aplicar el año elegido"
-          style={({ pressed }) => [
-            styles.action,
-            { backgroundColor: colors.primary, borderColor: colors.primary },
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={[typography.label, { color: colors.onPrimary }]}>Listo</Text>
-        </Pressable>
+          onPress={onApply}
+          style={styles.action}
+        />
       </View>
     </BottomSheet>
   );
@@ -109,7 +99,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     fontSize: typography.body.fontSize,
   },
-  list: { flexGrow: 0 },
+  list: { flexGrow: 0, flexShrink: 1 },
   option: {
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: "center",
@@ -117,14 +107,6 @@ const styles = StyleSheet.create({
   },
   selected: { fontWeight: "600" },
   actions: { flexDirection: "row", gap: spacing.sm },
-  action: {
-    flex: 1,
-    minHeight: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-  },
-  pressed: { opacity: 0.6 },
+  action: { flex: 1 },
+  pressed: { opacity: DISABLED_OPACITY },
 });

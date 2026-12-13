@@ -1,28 +1,28 @@
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, RefreshControl, StyleSheet, View } from "react-native";
+import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { useTabBarHeight } from "@/components/tab-bar-height";
 import { ShelfLoadError } from "@/features/catalog/components/ShelfLoadError";
 import { ShelfEmpty } from "@/features/catalog/components/ShelfEmpty";
 import { ShelfSkeleton } from "@/features/catalog/components/ShelfSkeleton";
-import type { CatalogEntry } from "@/features/catalog/lib/api-catalog";
+import type { CatalogEntry } from "@/lib/offline/api-catalog";
 import { entryHref, keyOf, useCatalog } from "@/features/catalog/lib/use-catalog";
 import { CatalogFilters } from "@/features/search/components/CatalogFilters";
 import { SearchResultRow } from "@/features/search/components/SearchResultRow";
+import { useKeyboardState } from "@/lib/keyboard";
 import { EMPTY_QUERY, isFiltering, type SearchQuery } from "@/lib/query";
 import { plural } from "@/lib/plural";
 import { useTabTopInset } from "@/lib/safe-area";
 import { spacing, useThemeColors } from "@/lib/theme";
 
-/** Buscar filtra el catálogo que trae el API: la lista llega por red y los filtros operan sobre lo cargado. */
 export default function SearchScreen() {
   const colors = useThemeColors();
-  const tabBarHeight = useTabBarHeight();
   const router = useRouter();
+  const keyboard = useKeyboardState();
   const [query, setQuery] = useState<SearchQuery>(EMPTY_QUERY);
-  const { entries, years, isPending, isError, isRefreshing, refetch } = useCatalog(query);
+  const { entries, years, isPending, isError, offline, isRefreshing, refetch } = useCatalog(query);
 
   const openEntry = useCallback(
     (entry: CatalogEntry) => router.navigate(entryHref(entry)),
@@ -40,13 +40,13 @@ export default function SearchScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: useTabTopInset() }]}>
-      {/* Sin datos no hay conteo: «0 resultados» sería mentir mientras llega. */}
       <ScreenHeader
         title="Buscar"
         summary={isPending || isError ? null : `${entries.length} ${plural(entries.length, "resultado", "resultados")}`}
       />
 
-      <View style={styles.container}>
+      <KeyboardAvoidingView style={styles.container} behavior="padding" enabled={keyboard.visible}>
+      <ConnectionBanner cached={offline} />
       <CatalogFilters query={query} years={years} onChange={setQuery} />
 
       {isPending ? (
@@ -66,18 +66,16 @@ export default function SearchScreen() {
               refreshing={isRefreshing}
               onRefresh={refetch}
               tintColor={colors.primary}
-              // En Android el color del indicador va por `colors`; `tintColor` es de iOS.
               colors={[colors.primary]}
             />
           }
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: tabBarHeight + spacing.lg },
+            { paddingBottom: spacing.xxl },
           ]}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             filtering ? (
-              // El mismo vacío que la biblioteca: con su salida de «Limpiar filtros».
               <ShelfEmpty
                 filtering
                 onClear={() => setQuery(EMPTY_QUERY)}
@@ -92,14 +90,12 @@ export default function SearchScreen() {
           }
         />
       )}
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // El relleno horizontal vive en el contenido, no en la pantalla: la cabecera
-  // aporta el suyo y las cuatro pestañas quedan alineadas.
   screen: { flex: 1 },
   container: { flex: 1, paddingHorizontal: spacing.lg },
   list: { flexGrow: 1, paddingTop: spacing.md },

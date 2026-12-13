@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { Icon } from "@/components/Icon";
-import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 import { YearSheet } from "./YearSheet";
 
 interface Props {
@@ -10,7 +10,6 @@ interface Props {
   onChange: (year: number | null) => void;
 }
 
-/** Un chip que muestra la selección y abre la lista: el año no ocupa un chip por valor. */
 export function YearFilter({ year, years, onChange }: Props) {
   const colors = useThemeColors();
   const [open, setOpen] = useState(false);
@@ -77,5 +76,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   label: { fontWeight: "600" },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: DISABLED_OPACITY },
 });
