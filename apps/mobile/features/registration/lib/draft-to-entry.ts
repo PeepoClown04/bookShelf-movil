@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@/features/catalog/lib/api-catalog.js";
+import type { CatalogEntry } from "@/lib/offline/api-catalog.js";
 import { parseDraft, type RegistrationDraft } from "@/lib/book-draft.js";
 
 export type EntryFromDraft =
@@ -6,10 +6,6 @@ export type EntryFromDraft =
   | { status: "invalid"; fields: readonly string[] };
 
 
-/**
- * Traduce el formulario al ejemplar que viaja al API. `clientId` y `editedAt`
- * los genera quien llama: aquí no se toca el reloj ni el azar.
- */
 export function toCatalogEntry(
   draft: RegistrationDraft,
   identities: { clientId: string; editedAt: string },

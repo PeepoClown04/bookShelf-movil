@@ -3,39 +3,34 @@ import { Image } from "expo-image";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BottomSheet } from "@/components/BottomSheet";
+import { CollapsibleSynopsis } from "@/components/CollapsibleSynopsis";
+import { Icon } from "@/components/Icon";
 import {
   MIN_TOUCH_TARGET,
   radius,
   shadows,
   spacing,
   typography,
-  useThemeColors,
-} from "@/lib/theme";
+  useThemeColors, DISABLED_OPACITY } from "@/lib/theme";
 import type { IsbnLookupResult } from "@/lib/isbn-lookup";
 import { languageLabel } from "@/lib/language-label";
-import { FIELD_LABELS, formatValue, sourceLabel } from "@/lib/metadata-labels";
+import { FIELD_LABELS, formatValue } from "@/lib/metadata-labels";
 import { disputedFieldsFrom, type DisputableField } from "@/features/catalog/lib/pending-review";
 import { MetadataSkeleton } from "./MetadataSkeleton";
 
 interface Props {
   lookup: UseQueryResult<IsbnLookupResult>;
-  /**
-   * Elegir una alternativa observada cambia solo ese campo del borrador. Sin
-   * este callback la hoja es informativa: la vista previa nunca escribe sola.
-   */
   onChoose?: (field: DisputableField, value: string) => void;
 }
 
-/** Los cuatro estados de la resolucion: cargando, error, vacio y contenido. */
 export function MetadataPreview({ lookup, onChoose }: Props) {
   const colors = useThemeColors();
-  // El hook va antes de cualquier salida temprana: revisar no cambia nada guardado.
   const [openField, setOpenField] = useState<DisputableField | null>(null);
+  const [picked, setPicked] = useState<Partial<Record<DisputableField, string>>>({});
 
   if (lookup.isPending) return <MetadataSkeleton />;
 
-  if (lookup.isError) {
-    // El fallo de la consulta tiene salida: reintentar vuelve a pedir el ISBN.
+  if (lookup.isError || lookup.data?.kind === "unavailable") {
     return (
       <View style={[styles.notice, { backgroundColor: colors.surface }]}>
         <Text style={[typography.caption, { color: colors.text }]} accessibilityRole="alert">
@@ -47,17 +42,12 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
           accessibilityLabel="Reintentar la consulta del ISBN"
           style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
         >
-          <Text style={[typography.label, { color: colors.primary }]}>Reintentar</Text>
+          <View style={styles.retryRow}>
+            <Icon name="refresh-outline" size={18} color={colors.primary} />
+            <Text style={[typography.label, { color: colors.primary }]}>Reintentar</Text>
+          </View>
         </Pressable>
       </View>
-    );
-  }
-
-  if (lookup.data?.kind === "unavailable") {
-    return (
-      <Text style={[typography.caption, styles.notice, { color: colors.text, backgroundColor: colors.surface }]} accessibilityRole="alert">
-        No pudimos consultar ahora. Puedes completar los datos a mano.
-      </Text>
     );
   }
 
@@ -72,13 +62,21 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
   if (lookup.data?.kind !== "found") return null;
 
   const { metadata } = lookup.data;
-  const details = [metadata.publisher, metadata.publishedYear?.toString() ?? null]
-    .filter((value): value is string => value !== null)
+  const shownTitle = picked.title ?? metadata.title;
+  const shownAuthors = picked.authors ?? metadata.authors.join(", ");
+  const shownPublisher = picked.publisher ?? metadata.publisher;
+  const shownYear = picked.publishedYear ?? (metadata.publishedYear?.toString() ?? null);
+  const shownPages =
+    picked.pageCount !== undefined
+      ? `${picked.pageCount} páginas`
+      : metadata.pageCount == null
+        ? null
+        : `${metadata.pageCount} páginas`;
+  const details = [shownPublisher, shownYear, shownPages]
+    .filter((value): value is string => value !== null && value !== "")
     .join(" · ");
-  const synopsis = (metadata.synopsis ?? "").trim();
   const language = languageLabel(metadata.language);
   const disputes = disputedFieldsFrom({ fields: metadata, conflicts: metadata.conflicts });
-  // Una diferencia se abre a pedido en la hoja: el formulario no se desplaza.
   const open = disputes.find((item) => item.field === openField) ?? null;
   const openLabel = open === null ? "" : FIELD_LABELS[open.field];
 
@@ -96,12 +94,12 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
 
         <View style={styles.text}>
           <Text style={[typography.title, { color: colors.text }]} numberOfLines={3}>
-            {metadata.title}
+            {shownTitle}
           </Text>
 
-          {metadata.authors.length === 0 ? null : (
+          {shownAuthors === "" ? null : (
             <Text style={[typography.body, { color: colors.textMuted }]}>
-              {metadata.authors.join(", ")}
+              {shownAuthors}
             </Text>
           )}
 
@@ -113,18 +111,15 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
             <Text style={[typography.caption, { color: colors.textMuted }]}>Idioma: {language}</Text>
           )}
 
-          {synopsis === "" ? (
-            <Text style={[typography.caption, { color: colors.textMuted }]}>
-              Este libro no tiene sinopsis.
-            </Text>
-          ) : (
-            <View style={styles.synopsis}>
-              <Text style={[typography.caption, { color: colors.textMuted }]}>Sinopsis</Text>
-              <Text style={[typography.body, { color: colors.text }]} numberOfLines={6}>
-                {synopsis}
+          <CollapsibleSynopsis
+            text={metadata.synopsis}
+            emptyComponent={
+              <Text style={[typography.caption, { color: colors.textMuted }]}>
+                Este libro no tiene sinopsis.
               </Text>
-            </View>
-          )}
+            }
+            resetKey={metadata.isbn}
+          />
 
           <View style={styles.disputes}>
             {disputes.map(({ field }) => {
@@ -137,7 +132,7 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel={`Revisar ${label}`}
                     accessibilityState={{ expanded: openField === field }}
-                    style={({ pressed }) => [styles.toggle, { opacity: pressed ? 0.7 : 1 }]}
+                    style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
                   >
                     <Text style={[typography.label, { color: colors.primary }]}>
                       {`Revisar ${label}`}
@@ -164,8 +159,8 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
           </Text>
 
           {open.alternatives.map((alternative) => {
-            const line = `${formatValue(alternative.value)} · ${sourceLabel(alternative.source)}`;
-            const key = `${alternative.source}:${formatValue(alternative.value)}`;
+            const line = formatValue(alternative.value);
+            const key = `${alternative.source}:${line}`;
             if (onChoose === undefined) {
               return (
                 <Text key={key} style={[typography.body, { color: colors.text }]}>
@@ -173,26 +168,56 @@ export function MetadataPreview({ lookup, onChoose }: Props) {
                 </Text>
               );
             }
+            const isSelected = picked[alternative.field] === line;
             return (
               <Pressable
                 key={key}
-                onPress={() => onChoose(alternative.field, formatValue(alternative.value))}
+                onPress={() => {
+                  onChoose(alternative.field, line);
+                  setPicked((prev) => ({ ...prev, [alternative.field]: line }));
+                  setOpenField(null);
+                }}
                 accessibilityRole="radio"
-                accessibilityLabel={`Elegir ${sourceLabel(alternative.source)} para ${openLabel}`}
-                accessibilityState={{ selected: false }}
+                accessibilityLabel={`Elegir esta otra versión para ${openLabel}`}
+                accessibilityState={{ selected: isSelected }}
                 style={({ pressed }) => [
                   styles.alternative,
                   { borderTopColor: colors.separator },
+                  isSelected && { backgroundColor: colors.surfaceContainer },
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={[typography.body, { color: colors.text }]}>{line}</Text>
+                <Text style={[typography.body, { color: isSelected ? colors.primary : colors.text }]}>{line}</Text>
               </Pressable>
             );
           })}
 
+          {onChoose !== undefined && picked[open.field] !== undefined ? (
+            <Pressable
+              onPress={() => {
+                const original = formatValue(metadata[open.field]);
+                onChoose(open.field, original);
+                setPicked((prev) => {
+                  const next = { ...prev };
+                  delete next[open.field];
+                  return next;
+                });
+                setOpenField(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Volver al valor propuesto para ${openLabel}`}
+              style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
+            >
+              <Text style={[typography.label, { color: colors.primary }]}>
+                {`Dejar el propuesto: ${formatValue(metadata[open.field])}`}
+              </Text>
+            </Pressable>
+          ) : null}
+
           <Text style={[typography.caption, { color: colors.textMuted }]}>
-            Los campos de abajo siguen siendo tuyos: puedes escribir otro valor.
+            {open.field === "title" || open.field === "authors"
+              ? "Los campos de abajo siguen siendo tuyos: puedes escribir otro valor."
+              : "Elegir una opción actualiza este dato al guardar."}
           </Text>
         </BottomSheet>
       )}
@@ -213,10 +238,10 @@ const styles = StyleSheet.create({
   },
   notice: { padding: spacing.md, borderRadius: radius.sm, gap: spacing.xs },
   retry: { minHeight: MIN_TOUCH_TARGET, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: spacing.md, marginHorizontal: -spacing.md },
-  synopsis: { gap: spacing.xs },
+  retryRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   text: { flex: 1, gap: spacing.xs },
   disputeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
-  disputes: { gap: spacing.xs },
+  disputes: { gap: spacing.sm },
   toggle: {
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: "center",
@@ -227,5 +252,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: DISABLED_OPACITY },
 });

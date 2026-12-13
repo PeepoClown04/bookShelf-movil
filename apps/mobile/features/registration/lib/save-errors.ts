@@ -1,19 +1,17 @@
-import { BookCommandError } from "@/features/catalog/lib/api-catalog.js";
-import { REASON_ISBN_EXISTS } from "@/lib/api-reasons";
+import { BookCommandError } from "@/lib/offline/api-catalog.js";
+import { REASON_ISBN_EXISTS, reasonFor } from "@/lib/api-reasons";
 
-/**
- * Por qué no se pudo guardar. Un código, no un texto: la pantalla decide cómo
- * se dice, y el mismo motivo sirve para el aviso y para la accesibilidad.
- */
 export type SaveFailure =
   | { kind: "storage" }
   | { kind: "invalid-draft" }
-  | { kind: "duplicate" };
+  | { kind: "duplicate" }
+  | { kind: "rejected"; message: string };
 
-/** El mismo motivo sirve para el aviso y para el lector: aquí se traduce el error del API. */
 export function saveFailureFrom(error: unknown): SaveFailure {
-  if (error instanceof BookCommandError && error.apiCode === "ISBN_EXISTS") {
-    return { kind: "duplicate" };
+  if (error instanceof BookCommandError) {
+    if (error.apiCode === "ISBN_EXISTS") return { kind: "duplicate" };
+    const message = reasonFor(error.apiCode);
+    if (message !== null) return { kind: "rejected", message };
   }
   return { kind: "storage" };
 }
@@ -26,5 +24,7 @@ export function describeSaveFailure(failure: SaveFailure): string {
       return "Revisa los datos del libro.";
     case "duplicate":
       return REASON_ISBN_EXISTS;
+    case "rejected":
+      return failure.message;
   }
 }

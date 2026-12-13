@@ -1,6 +1,8 @@
 import { hasCompleteMetadata } from "@bookshelf/shared";
 import { Controller, useWatch, type Control, type FieldErrors, type UseFormTrigger } from "react-hook-form";
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { StyleSheet, Text, View, type TextInputInstance } from "react-native";
+import { moveAccessibilityFocus } from "@/lib/a11y-focus";
 import { radius, spacing, typography, useThemeColors } from "@/lib/theme";
 import { SHARED_TEXT_FIELDS, splitAuthors, type RegistrationDraft } from "@/lib/book-draft.js";
 import { canSave } from "../lib/form-rules.js";
@@ -15,9 +17,17 @@ interface Props {
 
 export function RegistrationForm({ control, errors }: Props) {
   const colors = useThemeColors();
+  const inputRefs = useRef<Record<string, TextInputInstance | null>>({});
 
-  // Solo lo que cambia el aviso de ficha incompleta: escuchar el borrador entero
-  // volvería a renderizar la pantalla en cada tecla.
+  useEffect(() => {
+    for (const field of SHARED_TEXT_FIELDS) {
+      if (errors[field.name] !== undefined) {
+        moveAccessibilityFocus(inputRefs.current[field.name] ?? null);
+        return;
+      }
+    }
+  }, [errors]);
+
   const [authors, coverUrl] = useWatch({
     control,
     name: ["authors", "coverUrl"],
@@ -37,6 +47,10 @@ export function RegistrationForm({ control, errors }: Props) {
           name={field.name}
           render={({ field: formField, fieldState }) => (
             <TextField
+              ref={(node: TextInputInstance | null) => {
+                inputRefs.current[field.name] = node;
+                formField.ref(node);
+              }}
               label={field.label}
               placeholder={field.placeholder}
               value={formField.value}
@@ -60,7 +74,6 @@ export function RegistrationForm({ control, errors }: Props) {
         )}
       />
 
-      {/* La ficha incompleta no se distingue solo por color: lleva texto. */}
       {isIncomplete ? (
         <Text style={[typography.caption, styles.notice, { color: colors.textMuted, backgroundColor: colors.surface }]}>
           Ficha incompleta: faltan autores o portada. Se puede completar después.
@@ -74,17 +87,12 @@ export function RegistrationForm({ control, errors }: Props) {
       )}
 
       <Text style={[typography.caption, { color: colors.textMuted }]}>
-        Solo el título y el estado son obligatorios.
+        Solo el título y el estado son obligatorios. Editorial, año y páginas se pueden corregir después en la ficha del libro.
       </Text>
     </View>
   );
 }
 
-/**
- * La acción de guardar vive en la barra fija de la pantalla, no en el formulario:
- * solo depende del título. Las páginas, la portada y las diferencias entre
- * proveedores son opcionales y no la bloquean.
- */
 export function RegistrationSubmit({
   control,
   isSaving,
@@ -94,14 +102,11 @@ export function RegistrationSubmit({
   control: Control<RegistrationDraft>;
   isSaving: boolean;
   submit: () => void;
-  /** Marca el campo obligatorio en rojo cuando se pulsa sin título. */
   trigger: UseFormTrigger<RegistrationDraft>;
 }) {
   const title = useWatch({ control, name: "title" });
   const ready = canSave({ title: title ?? "" });
 
-  // El botón solo se apaga mientras guarda: con el título vacío, pulsarlo
-  // dispara la validación del campo y el formulario explica qué falta.
   const onPress = () => {
     if (ready) {
       submit();
@@ -115,6 +120,7 @@ export function RegistrationSubmit({
       label={isSaving ? "Guardando…" : "Guardar libro"}
       onPress={onPress}
       busy={isSaving}
+      icon="checkmark"
       accessibilityLabel="Guardar libro"
       variant="primary"
       size="lg"

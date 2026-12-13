@@ -1,13 +1,13 @@
 import { classifyIsbn, type IsbnRejection } from "@bookshelf/shared";
-import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { useKeyboardScrollFocus } from "@/components/KeyboardAwareScrollView";
+import { moveAccessibilityFocus } from "@/lib/a11y-focus";
 import { Button } from "@/components/Button";
 import { MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
 
-/** El ISBN impreso lleva guiones: 978-0-13-110362-7 ocupa 17 caracteres. */
 const ISBN_MAX_LENGTH = 17;
 
-// Un motivo nuevo en `IsbnRejection` rompe la compilación hasta que tenga mensaje.
 const REJECTION_MESSAGES: Record<IsbnRejection, string> = {
   empty: "Escribe el ISBN de 13 dígitos que aparece junto al código de barras.",
   "not-ean13": "El ISBN son 13 dígitos, como el que aparece junto al código de barras.",
@@ -25,17 +25,19 @@ export function IsbnField({ isbn, locked, onConfirm }: Props) {
   const colors = useThemeColors();
   const [text, setText] = useState(isbn);
   const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<TextInputInstance>(null);
+  const keyboardScroll = useKeyboardScrollFocus();
 
   function handleConfirm() {
     const verdict = classifyIsbn(text);
 
     if (!verdict.accepted) {
       setError(REJECTION_MESSAGES[verdict.reason]);
+      moveAccessibilityFocus(inputRef.current);
       return;
     }
 
     setError(null);
-    // Se guarda la forma normalizada: el ISBN viaja sin guiones.
     setText(verdict.isbn);
     onConfirm(verdict.isbn);
   }
@@ -45,10 +47,10 @@ export function IsbnField({ isbn, locked, onConfirm }: Props) {
       <Text style={[typography.label, { color: colors.textMuted }]}>ISBN</Text>
 
       <TextInput
+        ref={inputRef}
         value={text}
         onChangeText={(value) => {
           setText(value);
-          // El veredicto viejo deja de valer en cuanto se corrige el campo.
           if (error !== null) setError(null);
         }}
         editable={!locked}
@@ -60,6 +62,8 @@ export function IsbnField({ isbn, locked, onConfirm }: Props) {
         placeholder="978..."
         placeholderTextColor={colors.textMuted}
         onSubmitEditing={handleConfirm}
+        onFocus={() => keyboardScroll?.onFocus(inputRef.current)}
+        onBlur={() => keyboardScroll?.onBlur(inputRef.current)}
         accessibilityLabel="ISBN del libro"
         accessibilityState={{ disabled: locked }}
         style={[
@@ -86,6 +90,7 @@ export function IsbnField({ isbn, locked, onConfirm }: Props) {
         <Button
           label="Continuar"
           onPress={handleConfirm}
+          icon="arrow-forward"
           accessibilityLabel="Continuar con este ISBN"
           variant="primary"
           style={styles.button}

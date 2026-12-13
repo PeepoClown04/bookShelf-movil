@@ -1,24 +1,24 @@
 import {
+  isValidEan13,
+  normalizeIsbn,
   NOTES_MAX_LENGTH,
   RATING_MAX,
   RATING_MIN,
   TITLE_MAX_LENGTH,
   TITLE_MIN_LENGTH,
   type BookFields,
+  type IsbnMetadata,
   type ReadingState,
 } from "@bookshelf/shared";
 import { parseDraft } from "@/lib/book-draft.js";
-import type { CatalogEntry } from "./api-catalog.js";
+import type { CatalogEntry } from "@/lib/offline/api-catalog.js";
 
-/** Los campos que la edición manda al API; ISBN, portada, sinopsis e idioma quedan fijos. */
 export type EntryEdit = Pick<CatalogEntry, "title" | "status"> & {
   authors: readonly string[];
 } & Partial<Pick<CatalogEntry, "publisher" | "publishedYear" | "pageCount" | "rating" | "notes">>;
 
-/** Campos del esquema que la edición toca: isbn, portada, sinopsis e idioma quedan fijos. */
 type EditField = Exclude<keyof BookFields, "isbn" | "coverUrl" | "synopsis" | "language">;
 
-/** La lista y los límites vienen del esquema compartido; aquí solo la forma de formulario. */
 export type EditDraft = { [K in EditField]: K extends "status" ? ReadingState : string };
 export type EditErrors = Partial<Record<keyof EditDraft, string>>;
 export type EditParse = { ok: true; edit: EntryEdit } | { ok: false; errors: EditErrors };
@@ -43,10 +43,9 @@ const messages: Record<keyof EditDraft, string> = {
   notes: `Las notas no pueden superar los ${NOTES_MAX_LENGTH} caracteres.`,
 };
 
-/** La edición usa la misma traducción y validación que el alta, sin tocar ISBN ni portada. */
 export function parseEditDraft(draft: EditDraft, entry: CatalogEntry): EditParse {
   const parsed = parseDraft({ ...draft, isbn: entry.isbn, coverUrl: entry.coverUrl,
-    isConfirmed: true, isManualEntry: true, synopsis: null, language: null,
+    synopsis: null, language: null,
     rating: draft.rating.trim() === "" ? null : Number(draft.rating) });
   if (!parsed.ok) {
     const errors: EditErrors = {};
