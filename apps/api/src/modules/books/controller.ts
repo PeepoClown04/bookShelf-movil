@@ -4,28 +4,58 @@ import { z } from "zod";
 import { asyncHandler, HttpError } from "../../lib/http.js";
 import { requireAccountId } from "../../middleware/auth.js";
 import { parseRequest } from "../../middleware/validate.js";
+import { decodeBookCursor } from "./cursor.js";
 import type { BookService } from "./service.js";
 
 const clientIdParamsSchema = z.object({ clientId: z.string().uuid() });
-/** Tope de la búsqueda de texto: más largo no encuentra nada útil. */
 const SEARCH_MAX_LENGTH = 100;
+const BOOKS_PAGE_DEFAULT_LIMIT = 200;
+const BOOKS_PAGE_MAX_LIMIT = 500;
 const listQuerySchema = z.object({
   status: z.enum(READING_STATES).optional(),
   q: z.string().trim().min(1).max(SEARCH_MAX_LENGTH).optional(),
+  limit: z.coerce.number().int().min(1).max(BOOKS_PAGE_MAX_LIMIT).optional(),
+  cursor: z.string().min(1).optional(),
+  since: z.string().datetime().optional(),
 });
 
 export interface BookDeps {
   books: BookService;
 }
 
-/** Traduce HTTP a dominio: el `accountId` lo resolvió el middleware del token. */
 export function listBooksHandler(deps: BookDeps): RequestHandler {
   return asyncHandler(async (req, res) => {
     const accountId = requireAccountId(res);
     const { query } = parseRequest({ query: req.query }, { query: listQuerySchema });
-    const books = await deps.books.list(accountId, query);
+    const since = query.since === undefined ? undefined : new Date(query.since);
 
-    res.json({ success: true, data: { books } });
+    if (query.limit === undefined && query.cursor === undefined) {
+      const books = await deps.books.list(accountId, {
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.q === undefined ? {} : { q: query.q }),
+        ...(since === undefined ? {} : { since }),
+      });
+      res.json({ success: true, data: { books } });
+      return;
+    }
+
+    if (query.q !== undefined) {
+      throw new HttpError(400, "VALIDATION_ERROR", "cursor pagination cannot be combined with text search");
+    }
+
+    const cursor = query.cursor === undefined ? undefined : decodeBookCursor(query.cursor);
+    if (query.cursor !== undefined && cursor === null) {
+      throw new HttpError(400, "VALIDATION_ERROR", "Invalid cursor");
+    }
+
+    const page = await deps.books.listPage(accountId, {
+      ...(query.status === undefined ? {} : { status: query.status }),
+      ...(since === undefined ? {} : { since }),
+      ...(cursor == null ? {} : { cursor }),
+      limit: query.limit ?? BOOKS_PAGE_DEFAULT_LIMIT,
+    });
+
+    res.json({ success: true, data: page });
   });
 }
 
@@ -41,13 +71,6 @@ export function getBookHandler(deps: BookDeps): RequestHandler {
   });
 }
 
-/**
- * `PUT /books/:clientId`: crear o reemplazar la fila de ese `clientId`.
- *
- * El comando es el contrato del cable (`bookCommandSchema`), el mismo sobre que
- * arma el cliente. El `clientId` de la ruta manda: si el cuerpo trae otro, es
- * una petición incoherente y no una que se pueda adivinar.
- */
 export function putBookHandler(deps: BookDeps): RequestHandler {
   return asyncHandler(async (req, res) => {
     const accountId = requireAccountId(res);
@@ -68,7 +91,6 @@ export function putBookHandler(deps: BookDeps): RequestHandler {
   });
 }
 
-/** Borrado real de la fila de la cuenta, no una marca. */
 export function deleteBookHandler(deps: BookDeps): RequestHandler {
   return asyncHandler(async (req, res) => {
     const accountId = requireAccountId(res);
