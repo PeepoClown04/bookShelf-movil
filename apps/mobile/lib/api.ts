@@ -17,7 +17,6 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-/** Lanza en vez de caer a una URL por defecto. */
 export function useApiConfig(): ApiConfig {
   const config = useContext(ApiConfigContext);
   if (config === null) {
@@ -26,7 +25,6 @@ export function useApiConfig(): ApiConfig {
   return config;
 }
 
-/** El backend vive en otra maquina: sin URL no hay red, y fallar temprano es mas claro. */
 export function resolveApiConfig(): ApiConfig {
   const baseUrl = process.env.EXPO_PUBLIC_API_URL;
   if (baseUrl === undefined || baseUrl === "") {

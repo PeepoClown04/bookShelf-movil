@@ -1,7 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { radius, spacing, useThemeColors } from "@/lib/theme";
 
-/** La forma de la ficha mientras se resuelve: el layout no salta al llegar los datos. */
 export function MetadataSkeleton() {
   const colors = useThemeColors();
 

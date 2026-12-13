@@ -1,13 +1,6 @@
 import { READING_STATE_LABELS, READING_STATES, type ReadingState } from "@bookshelf/shared";
 import { SegmentedControl, type SegmentOption } from "@/components/SegmentedControl";
 
-/**
- * Control segmentado de selección única para el estado de lectura. El módulo
- * conserva su ruta histórica a propósito: renombrarlo es un movimiento de
- * archivo, y lo expone con el nombre que describe lo que hace.
- */
-
-/** «Todos» es la ausencia de filtro: la consulta guarda `null`. */
 const ALL = "all";
 
 type StatusValue = typeof ALL | ReadingState;

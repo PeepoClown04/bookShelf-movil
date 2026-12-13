@@ -26,7 +26,6 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Serializa solo los inicios, no las respuestas; no reserva huecos futuros. */
 export function createRequestScheduler(clock: SchedulerClock = {
   now: () => performance.now(),
   wait,
@@ -43,7 +42,6 @@ export function createRequestScheduler(clock: SchedulerClock = {
       const waiting = new AbortController();
       let expired = false;
       const timeout: ProviderOutcome = { kind: "unavailable", reason: "timeout" };
-      // Cada llamador vence por separado, aunque aun no sea cabeza de la cola.
       const expiry = new Promise<ProviderOutcome>((resolve) => {
         void clock.wait(Math.max(0, timeoutMs), waiting.signal).then(() => {
           if (waiting.signal.aborted) return;
@@ -84,5 +82,4 @@ export function createRequestScheduler(clock: SchedulerClock = {
   };
 }
 
-/** Una sola cuota por proceso, incluso con varias factorias o routers. */
 export const openLibraryRequestScheduler = createRequestScheduler();

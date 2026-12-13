@@ -1,16 +1,9 @@
-// Prueba que los validadores $jsonSchema del modelo nuevo rechacen cuatro
-// inserciones inválidas y acepten una válida. Los cuatro casos son de la forma
-// que escribe apps/api: clientId UUID, status del enum, editedAt como fecha
-// BSON y accountId presente (la invariante de S7: sin cuenta, no hay fila).
 const { db, print, ObjectId, ISODate } = globalThis;
 
 const now = ISODate("2026-08-01T12:00:00Z");
 
-// La cuenta de la semilla: los documentos válidos de prueba le pertenecen.
 const ACCOUNT_ID = "3e5a0000-0000-4000-8000-0000000000a0";
 
-// Los _id y los clientId son fijos y el documento válido se retira, así que el
-// script se puede repetir sin alterar los conteos de la semilla.
 const BOOK_NOT_UUID_ID = ObjectId("66c00000000000000000e101");
 const BOOK_BAD_STATUS_ID = ObjectId("66c00000000000000000e102");
 const BOOK_TEXT_DATE_ID = ObjectId("66c00000000000000000e103");

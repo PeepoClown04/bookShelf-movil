@@ -1,14 +1,12 @@
 import type { BookDoc } from "./schema.js";
 import type { BookRecord } from "./service.js";
 
-/** El documento de Mongo tal como lo ve el servicio, sin `_id` interno. */
 export function toBookRecord(doc: BookDoc): BookRecord {
   return {
     clientId: doc.clientId,
     isbn: doc.isbn,
     title: doc.title,
     authors: doc.authors ?? [],
-    // Aditivo: una fila escrita antes de este campo no lo tiene.
     authorKeys: doc.authorKeys ?? [],
     publisher: doc.publisher ?? null,
     publishedYear: doc.publishedYear ?? null,

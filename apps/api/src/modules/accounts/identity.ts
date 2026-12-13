@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 
 export interface AccountCredentials {
   accountId: string;
-  /** Se entrega una sola vez en la respuesta del alta. Solo se persiste su hash. */
   token: string;
 }
 

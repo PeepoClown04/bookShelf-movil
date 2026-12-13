@@ -2,14 +2,12 @@ import { Tabs } from "expo-router";
 import { BottomNav, TAB_LABELS } from "@/components/BottomNav";
 import { useThemeColors } from "@/lib/theme";
 
-/** La barra la pinta BottomNav; el header lo pone cada pantalla en su contenido. */
 export default function TabsLayout() {
   const colors = useThemeColors();
 
   return (
     <Tabs
-      // El fondo de la escena también es nuestro: sin esto hereda el claro del tema
-      // de navegación y se ve un destello al montar cada pestaña.
+      // Evita destello blanco del tema de navegación al montar cada pestaña.
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}
       tabBar={(props) => <BottomNav {...props} />}
     >

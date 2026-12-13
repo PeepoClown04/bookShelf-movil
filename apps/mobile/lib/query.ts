@@ -12,21 +12,17 @@ export interface SearchableEntry {
 }
 
 export interface SearchQuery {
-  /** Texto libre, comparado contra título, autores e ISBN. */
   text: string;
   status: ReadingState | null;
   year: number | null;
 }
 
-/** La estantería completa: sin texto, sin estado y sin año. */
 export const EMPTY_QUERY: SearchQuery = { text: "", status: null, year: null };
 
-/** Hay una consulta activa, así que un resultado vacío significa «no coincide». */
 export function isFiltering(query: SearchQuery): boolean {
   return query.text.trim() !== "" || query.status !== null || query.year !== null;
 }
 
-/** Años que existen en la estantería, del más nuevo al más viejo, para no ofrecer filtros vacíos. */
 export function availableYears(entries: readonly SearchableEntry[]): number[] {
   const years = new Set<number>();
   for (const entry of entries) {
@@ -36,14 +32,11 @@ export function availableYears(entries: readonly SearchableEntry[]): number[] {
   return [...years].sort((a, b) => b - a);
 }
 
-/** Los dígitos de un texto: el ISBN guardado vive sin guiones ni espacios. */
 function digitsOnly(value: string): string {
   return value.replace(/[^0-9]/g, "");
 }
 
-/** Un código de barras se copia tal como está impreso: con guiones o con espacios. */
 const MIN_ISBN_DIGITS = 10;
-/** Con separadores, un prefijo corto también es un ISBN a medio tipear. */
 const MIN_SEPARATED_DIGITS = 6;
 
 // Plegar en cada vuelta son N normalizaciones por tecla. La entrada se reemplaza
@@ -77,7 +70,6 @@ const FUZZY_THRESHOLD = 0.34;
 // Por debajo de cinco letras una edición alcanza una sílaba ajena: «seda» casa con soledad.
 const MIN_FUZZY_LENGTH = 5;
 
-/** Ordena por cercanía. El ISBN no entra: un número corto no puede parecerse a un título. */
 function approximateEntries<T extends SearchableEntry>(candidates: readonly T[], needle: string): T[] {
   const fuse = new Fuse([...candidates], {
     keys: ["title", "authors"],
@@ -90,7 +82,6 @@ function approximateEntries<T extends SearchableEntry>(candidates: readonly T[],
   return fuse.search(needle).map((hit) => hit.item);
 }
 
-/** Los filtros combinan con AND; las lápidas se excluyen siempre. */
 export function searchEntries<T extends SearchableEntry>(
   entries: readonly T[],
   query: SearchQuery,

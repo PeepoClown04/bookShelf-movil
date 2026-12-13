@@ -8,7 +8,6 @@ interface Props {
   children?: ReactNode;
 }
 
-/** El «aquí no hay nada» de la app. El título es el único encabezado: lo decorativo va sin rol. */
 export function EmptyState({ title, detail, children }: Props) {
   const colors = useThemeColors();
 

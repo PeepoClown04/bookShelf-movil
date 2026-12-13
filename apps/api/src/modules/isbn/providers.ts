@@ -13,7 +13,6 @@ interface ProviderDependencies {
   fetchOpenLibrary?: typeof fetchOpenLibrary;
 }
 
-/** El orden de la cadena vive en `PROVIDER_ORDER`; aqui solo se cablea cada nombre. */
 export function createProviderCalls(env: Env, deps: ProviderDependencies = {}): ProviderCall[] {
   const scheduler = deps.scheduler ?? openLibraryRequestScheduler;
   const google = deps.fetchGoogleBooks ?? fetchGoogleBooks;
@@ -27,7 +26,6 @@ export function createProviderCalls(env: Env, deps: ProviderDependencies = {}): 
     },
   };
 
-  // Sin clave Google no está en la cadena: open-library sigue resolviendo solo.
   const googleApiKey = env.GOOGLE_BOOKS_API_KEY;
   if (googleApiKey !== undefined) {
     calls["google-books"] = {

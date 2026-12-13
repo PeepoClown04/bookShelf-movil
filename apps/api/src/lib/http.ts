@@ -15,7 +15,6 @@ export class HttpError extends Error {
   }
 }
 
-/** Una sola forma de error para toda la API, también en las pruebas. */
 export function sendError(
   res: Response,
   status: number,

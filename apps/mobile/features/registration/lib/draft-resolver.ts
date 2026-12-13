@@ -3,7 +3,6 @@ import type { FieldErrors, Resolver } from "react-hook-form";
 import { parseDraft } from "@/lib/book-draft.js";
 import type { RegistrationDraft } from "@/lib/book-draft.js";
 
-/** Copy en español, junto al campo que falla. */
 const FIELD_MESSAGES: Record<string, string> = {
   isbn: "Ese ISBN no es válido. Revisa los dígitos.",
   title: "El título no puede quedar vacío.",
@@ -17,7 +16,6 @@ const FIELD_MESSAGES: Record<string, string> = {
   notes: "Las notas son demasiado largas.",
 };
 
-// Anclado a las claves del esquema: un campo renombrado rompe acá, no en silencio.
 const DRAFT_FIELDS: ReadonlySet<string> = new Set<string>([
   "isbn",
   "title",
@@ -35,7 +33,6 @@ function isDraftField(value: string): value is keyof RegistrationDraft {
   return DRAFT_FIELDS.has(value);
 }
 
-/** Campo → mensaje. Un objeto vacío significa que el borrador es válido. */
 export function fieldErrors(draft: RegistrationDraft): Record<string, string> {
   const parsed = parseDraft(draft);
   if (parsed.ok) return {};
@@ -45,8 +42,6 @@ export function fieldErrors(draft: RegistrationDraft): Record<string, string> {
     if (isDraftField(field)) messages[field] = FIELD_MESSAGES[field] ?? "Revisa este campo.";
   }
 
-  // Un fallo sin campo concreto no puede pasar por bueno: se declara a nivel de
-  // formulario en vez de señalar un campo al azar.
   if (Object.keys(messages).length === 0) messages.form = "Revisa los datos del libro.";
 
   return messages;

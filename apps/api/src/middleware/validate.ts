@@ -7,12 +7,10 @@ export interface RequestSchemas {
   params?: ZodTypeAny;
 }
 
-/** El tipo de cada parte sale del esquema que la valida, no de un cast del controller. */
 type ParsedParts<S extends RequestSchemas> = {
   [K in keyof S]: S[K] extends { _output: infer Output } ? Output : never;
 };
 
-/** Devuelve las partes ya parseadas, o lanza un 400 con los issues de Zod. */
 export function parseRequest<S extends RequestSchemas>(
   parts: { body?: unknown; query?: unknown; params?: unknown },
   schemas: S,

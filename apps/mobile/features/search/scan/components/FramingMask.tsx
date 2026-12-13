@@ -1,12 +1,9 @@
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { CAMERA_SCRIM, cameraColors, radius } from "@/lib/theme";
 
-/** Ancho del recorte central respecto al ancho de pantalla. */
 const FRAME_WIDTH_RATIO = 0.72;
-/** Un codigo de barras es ancho y bajo: el recorte lo acompana. */
 const FRAME_ASPECT = 0.45;
 
-/** Recorte central sobre un velo oscuro: un borde fino se pierde sobre imagen en vivo. */
 export function FramingMask() {
   const { width } = useWindowDimensions();
   const frameWidth = Math.round(width * FRAME_WIDTH_RATIO);

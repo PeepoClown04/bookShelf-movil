@@ -7,17 +7,11 @@ import { spacing } from "@/lib/theme";
 interface Props {
   filtering: boolean;
   onClear: () => void;
-  /** Texto libre de la consulta activa; opcional para no romper a quien no lo pase. */
   query?: string;
-  /** Acciones de la invitación del primer uso. Sin callback no se monta el botón. */
   onScan?: () => void;
   onRegister?: () => void;
 }
 
-/**
- * Un estante vacío por tres motivos distintos: sin libros, sin coincidencias con
- * texto, o sin coincidencias por los filtros. Cada caso se nombra a sí mismo.
- */
 export function ShelfEmpty({ filtering, onClear, query = "", onScan, onRegister }: Props) {
   const searched = query.trim();
 
@@ -73,7 +67,6 @@ export function ShelfEmpty({ filtering, onClear, query = "", onScan, onRegister 
 }
 
 const styles = StyleSheet.create({
-  // El FAB de escaneo se monta 13 px sobre la barra: con más respiro, muerde el botón.
   invite: { gap: spacing.sm, marginTop: spacing.md },
   mark: { alignItems: "center" },
   actions: {
@@ -83,6 +76,5 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.sm,
   },
-  // La forma del botón vive en Button; acá solo el lugar que ocupa cada uno.
   slot: { alignSelf: "center", marginTop: spacing.md },
 });

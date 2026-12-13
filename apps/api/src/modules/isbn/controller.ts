@@ -8,7 +8,6 @@ const paramsSchema = z.object({ isbn: isbnSchema });
 
 export type IsbnDeps = Omit<LookupIsbnOptions, "isbn">;
 
-/** Traduce HTTP a dominio. La regla del ISBN vive en el esquema, no aqui. */
 export function lookupIsbnHandler(deps: IsbnDeps): RequestHandler {
   const lookup = createIsbnLookup(deps);
   return asyncHandler(async (req, res) => {
