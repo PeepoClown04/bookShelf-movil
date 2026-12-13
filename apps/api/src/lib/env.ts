@@ -18,7 +18,8 @@ const envSchema = z.object({
   MONGO_URI: z.string().min(1, "MONGO_URI is required"),
   GOOGLE_BOOKS_API_KEY: z.string().min(1).optional(),
   GOOGLE_BOOKS_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
-  OPEN_LIBRARY_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
+  OPEN_LIBRARY_TIMEOUT_MS: z.coerce.number().int().positive().default(8_000),
+  ISBN_RESOLUTION_DEADLINE_MS: z.coerce.number().int().positive().optional(),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
 });
 

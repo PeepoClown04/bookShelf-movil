@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editionLanguage } from "@bookshelf/shared";
 import {
   fetchWithTimeout,
   isTimeout,
@@ -13,7 +14,6 @@ import {
   upgradeToHttps,
 } from "./client.js";
 
-/** Segun la edicion el autor llega como objeto o como cadena suelta. */
 const authorSchema = z.union([z.string(), z.object({ name: z.string().optional() })]);
 
 const editionSchema = z.object({
@@ -29,8 +29,8 @@ const editionSchema = z.object({
       large: z.string().optional(),
     })
     .optional(),
-  // Segun la edicion llega como cadena o como `{ value }`; se valida al mapear.
   description: z.unknown().optional(),
+  languages: z.array(z.union([z.string(), z.object({ key: z.string().optional() })])).optional(),
 });
 
 const responseSchema = z.record(z.string(), editionSchema);
@@ -42,7 +42,6 @@ export interface OpenLibraryRequest {
   timeoutMs: number;
 }
 
-/** `publish_date` llega como 1988, July 2008 o January 15, 1995: el ano suelto basta. */
 export function parseOpenLibraryYear(publishDate: string | undefined): number | null {
   const match = /\d{4}/.exec(publishDate ?? "");
   return match ? Number(match[0]) : null;
@@ -52,7 +51,6 @@ function authorName(author: z.infer<typeof authorSchema>): string {
   return (typeof author === "string" ? author : (author.name ?? "")).trim();
 }
 
-/** Open Library publica la sinopsis como texto suelto o envuelta en `{ value }`. */
 function synopsisOf(description: unknown): string | null {
   if (typeof description === "object" && description !== null && "value" in description) {
     return normalizeSynopsis((description as { value?: unknown }).value);
@@ -60,19 +58,28 @@ function synopsisOf(description: unknown): string | null {
   return normalizeSynopsis(description);
 }
 
-/** Conserva solo los campos que la app guarda; el resto de la respuesta se descarta. */
+function languageOf(languages: OpenLibraryEdition["languages"]): string | undefined {
+  for (const item of languages ?? []) {
+    const raw = typeof item === "string" ? item : (item.key ?? "");
+    const code = raw.split("/").filter(Boolean).pop()?.trim().toLowerCase();
+    if (code !== undefined && editionLanguage.safeParse(code).success) return code;
+  }
+  return undefined;
+}
+
 export function toProviderMetadata(
   isbn: string,
   edition: OpenLibraryEdition,
 ): ProviderMetadata | null {
   const title = edition.title?.trim();
 
-  // Sin titulo no hay ficha que guardar.
   if (!title) return null;
 
   const authors = (edition.authors ?? []).map(authorName).filter((name) => name !== "");
   const publisher = edition.publishers?.[0]?.name?.trim() || null;
-  const cover = edition.cover?.medium ?? edition.cover?.large ?? edition.cover?.small;
+  // La mediana (180 px) queda borrosa en la ficha de 168 dp.
+  const cover = edition.cover?.large ?? edition.cover?.medium ?? edition.cover?.small;
+  const language = languageOf(edition.languages);
 
   return {
     isbn,
@@ -82,7 +89,7 @@ export function toProviderMetadata(
     publishedYear: parseOpenLibraryYear(edition.publish_date),
     pageCount: normalizePageCount(edition.number_of_pages),
     coverUrl: upgradeToHttps(cover),
-    // Ausente es «no lo sabemos»: no se agrega la clave ni se escribe "undefined".
+    ...(language === undefined ? {} : { language }),
     ...(edition.description === undefined ? {} : { synopsis: synopsisOf(edition.description) }),
   };
 }
@@ -109,7 +116,6 @@ export async function fetchOpenLibrary(request: OpenLibraryRequest): Promise<Pro
     const parsed = responseSchema.safeParse(await readBody(response));
     if (!parsed.success) return { kind: "unavailable", reason: "provider-error" };
 
-    // El cuerpo llega indexado por bibkey; sin esa clave el ISBN no esta registrado.
     const edition = parsed.data[bibkey];
     if (!edition) return { kind: "not-found" };
 

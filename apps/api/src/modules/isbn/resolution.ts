@@ -1,4 +1,4 @@
-import { classifyIsbn, normalizeIsbn } from "@bookshelf/shared";
+import { normalizeIsbn } from "@bookshelf/shared";
 import type { ProviderOutcome } from "../../providers/client.js";
 import { toMetadataSource } from "./metadata.js";
 import { mergeMetadata, needsComplement, type EvidencedMetadata } from "./merge.js";
@@ -7,21 +7,13 @@ export const PROVIDER_ORDER = ["google-books", "open-library"] as const;
 
 export type ProviderName = (typeof PROVIDER_ORDER)[number];
 
-/** El deadline visible del escáner es ~8 s: responder después se lee como fallo. */
 export const RESOLUTION_DEADLINE_MS = 8_000;
-
-/** Sin `Retry-After` el proveedor queda fuera el tiempo suficiente para que se recupere. */
 export const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000;
-
-/** Un digito mal leido cuesta una peticion con cuota y no devuelve nada. */
-export function shouldQueryProviders(isbn: string): boolean {
-  return classifyIsbn(isbn).accepted;
-}
+export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;
 
 export interface ProviderCall {
   name: ProviderName;
   timeoutMs: number;
-  // La cola vuelve a comprobar el enfriamiento al iniciar la peticion real.
   query: (isbn: string, timeoutMs: number, canStart?: () => boolean) => Promise<ProviderOutcome>;
 }
 
@@ -45,7 +37,9 @@ export function createCooldownTracker(): CooldownTracker {
     },
     coolDown(name, retryAfterMs, now) {
       const duration =
-        retryAfterMs === null ? DEFAULT_RATE_LIMIT_COOLDOWN_MS : Math.max(0, retryAfterMs);
+        retryAfterMs === null
+          ? DEFAULT_RATE_LIMIT_COOLDOWN_MS
+          : Math.min(MAX_RATE_LIMIT_COOLDOWN_MS, Math.max(0, retryAfterMs));
       until.set(name, now + duration);
     },
   };
@@ -57,11 +51,9 @@ export interface ResolveIsbnOptions {
   cooldowns: CooldownTracker;
   deadlineMs?: number;
   now?: () => number;
-  /** Solo nuevas consultas del servicio: el uso directo conserva first-found. */
   complement?: boolean;
 }
 
-/** Una sola pasada y deadline; un complemento fallido no descarta la ficha. */
 export async function resolveIsbn(options: ResolveIsbnOptions): Promise<ResolutionOutcome> {
   const now = options.now ?? Date.now;
   const deadlineAt = now() + (options.deadlineMs ?? RESOLUTION_DEADLINE_MS);
@@ -96,7 +88,6 @@ export async function resolveIsbn(options: ResolveIsbnOptions): Promise<Resoluti
       );
     } catch (error) {
       if (!found) throw error;
-      // Los adaptadores suelen devolver unavailable; también protege un rechazo.
       sawUnavailable = true;
       continue;
     }
