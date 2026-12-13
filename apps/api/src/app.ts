@@ -1,4 +1,5 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import mongoose from "mongoose";
 import { ZodError } from "zod";
 import type { Env } from "./lib/env.js";
 import { HttpError, sendError } from "./lib/http.js";
@@ -48,30 +49,42 @@ export function errorHandler(
     return;
   }
 
-  // Nunca se filtra el detalle interno: en producción solo queda el log.
   logger.error(error instanceof Error ? error.stack ?? error.message : String(error));
   sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
 }
 
 export interface AppDeps {
-  /** Inyectable en pruebas: el cableado HTTP no necesita una base real. */
   books?: BookService;
   accounts?: AccountService;
+  isDbReady?: () => boolean;
 }
 
-/** Respuesta uniforme: `{ success: true, data }` o `{ success: false, error }`. */
 export function createApp(env: Env, deps: AppDeps = {}): Express {
   const app = express();
+  const isDbReady = deps.isDbReady ?? (() => mongoose.connection.readyState === 1);
+
+  app.disable("x-powered-by");
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
 
   // Detrás del proxy del proveedor todas las peticiones comparten IP sin esto,
   // y el rate limit agrupa a todos los usuarios en una sola cubeta.
-  app.set("trust proxy", 1);
+  app.set("trust proxy", env.TRUST_PROXY);
   app.use(express.json({ limit: BODY_LIMIT }));
 
-  // /isbn gasta la cuota del proveedor externo.
   app.use("/isbn", createRateLimit({ scope: "isbn", windowMs: 60_000, max: 60 }));
+  app.use("/accounts", createRateLimit({ scope: "accounts", windowMs: 60_000, max: 20 }));
+  app.use("/books", createRateLimit({ scope: "books", windowMs: 60_000, max: 120 }));
 
   app.get("/health", (_req: Request, res: Response) => {
+    if (!isDbReady()) {
+      sendError(res, 503, "DB_UNAVAILABLE", "Database is not connected");
+      return;
+    }
     res.json({ success: true, data: { status: "ok" } });
   });
 
