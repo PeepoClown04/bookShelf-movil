@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
+  Platform,
   useWindowDimensions,
   Pressable,
   StyleSheet,
@@ -21,21 +22,12 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardState } from "@/lib/keyboard";
 import { motion, useReducedMotion } from "@/lib/motion";
-import { MODAL_SCRIM, radius, spacing, useThemeColors } from "@/lib/theme";
+import { MODAL_SCRIM, MIN_TOUCH_TARGET, radius, spacing, useThemeColors } from "@/lib/theme";
 
-/** Alto máximo de la hoja: deja ver el contenido y la acción de la pantalla. */
 const SHEET_MAX_RATIO = 0.7;
-
-/** Piso: con el teclado abierto la hoja nunca queda más baja que esto. */
 const SHEET_MIN_HEIGHT = 240;
-
-/** Un tercio del alto de la hoja arrastrado ya es intención de cerrar. */
 const DISMISS_RATIO = 1 / 3;
-
-/** Velocidad descendente, en puntos por segundo, que cierra aunque el tirón sea corto. */
 const DISMISS_VELOCITY = 800;
-
-/** Un solo muelle: entrar y volver comparten peso, para que la hoja no cambie de tacto. */
 const SHEET_SPRING = { damping: 30, stiffness: 300, mass: 1 } as const;
 
 const AnimatedPressable = createAnimatedComponent(Pressable);
@@ -43,18 +35,11 @@ const AnimatedPressable = createAnimatedComponent(Pressable);
 interface Props {
   visible: boolean;
   onClose: () => void;
-  /** Texto accesible del velo: qué cierra, no un «cerrar» genérico. */
   closeLabel: string;
   avoidKeyboard?: boolean;
   children: ReactNode;
 }
 
-/**
- * Hoja inferior común: velo que cierra, asa superior y área segura respetada.
- * Se arrastra hacia abajo con el dedo, vuelve a su sitio si se suelta antes de
- * tiempo y se cierra cuando el arrastre pasó el tercio de su alto. Mientras está
- * cerrada no monta su contenido: lo que no se ve tampoco se revela.
- */
 export function BottomSheet({ visible, onClose, closeLabel, avoidKeyboard = false, children }: Props) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -93,13 +78,11 @@ export function BottomSheet({ visible, onClose, closeLabel, avoidKeyboard = fals
     // Sin umbral, cualquier lista dentro de la hoja movería la hoja en vez de scrollear.
     .activeOffsetY(10)
     .onUpdate((event) => {
-      // Hacia arriba no hay nada que estirar: la hoja se queda donde está.
       dragY.value = Math.max(0, event.translationY);
     })
     .onEnd((event) => {
       const pastDistance = height.value > 0 && event.translationY > height.value * DISMISS_RATIO;
       if (pastDistance || event.velocityY > DISMISS_VELOCITY) {
-        // Se termina de ir antes de cerrar: el Modal transparente no anima nada.
         dragY.value = withTiming(height.value, { duration: motion.quick }, () => {
           runOnJS(onClose)();
         });
@@ -126,27 +109,33 @@ export function BottomSheet({ visible, onClose, closeLabel, avoidKeyboard = fals
         accessibilityLabel={closeLabel}
       />
 
-      <GestureDetector gesture={drag}>
-        <Animated.View
-          accessibilityViewIsModal
-          onLayout={measure}
-          style={[
-            styles.sheet,
-            { backgroundColor: colors.background, maxHeight, paddingBottom: Math.max(insets.bottom, spacing.md) },
-            sheetStyle,
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          {visible ? children : null}
-        </Animated.View>
-      </GestureDetector>
+      <Animated.View
+        accessibilityViewIsModal
+        onLayout={measure}
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: colors.background,
+            maxHeight,
+            paddingBottom: keyboard.visible ? spacing.md : Math.max(insets.bottom, spacing.md),
+          },
+          sheetStyle,
+        ]}
+      >
+        <GestureDetector gesture={drag}>
+          <View style={styles.handleArea}>
+            <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          </View>
+        </GestureDetector>
+        {visible ? children : null}
+      </Animated.View>
     </GestureHandlerRootView>
   );
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       {avoidKeyboard ? (
-        <KeyboardAvoidingView style={styles.keyboardArea} behavior="padding">
+        <KeyboardAvoidingView style={styles.keyboardArea} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           {content}
         </KeyboardAvoidingView>
       ) : content}
@@ -162,8 +151,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.md,
     borderTopRightRadius: radius.md,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
     gap: spacing.md,
   },
+  handleArea: { minHeight: MIN_TOUCH_TARGET, justifyContent: "center", alignItems: "center", marginBottom: -spacing.sm },
   handle: { alignSelf: "center", width: 32, height: 4, borderRadius: radius.full },
 });

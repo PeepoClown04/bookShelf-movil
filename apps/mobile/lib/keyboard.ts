@@ -1,50 +1,27 @@
 import { useEffect, useState } from "react";
 import { Keyboard } from "react-native";
 
-/**
- * Teclado en pantalla, medido en JavaScript. Las pantallas con acción fija usan
- * esto en vez de confiar en que la ventana se redimensione: con edge-to-edge el
- * alto real hay que sumarlo a mano o la acción queda tapada.
- */
 export interface KeyboardState {
-  /**
-   * Alto medido en puntos; 0 cuando no hay una medida válida. Queda como dato
-   * de diagnóstico: la barra no se mueve ni decide con él.
-   */
   height: number;
   visible: boolean;
 }
 
 export const KEYBOARD_HIDDEN: KeyboardState = { height: 0, visible: false };
 
-/**
- * Lo mínimo que un evento de teclado necesita traer para poder medirse.
- * Los eventos «will» no existen en Android; los «did» sí en las dos plataformas.
- */
+// Los eventos «will» no existen en Android; los «did» sí en ambas plataformas.
 export interface KeyboardMeasure {
-  endCoordinates?: { height?: number | null } | null;
+  endCoordinates?: { height?: number | null; screenY?: number | null } | null;
 }
 
-/** Alto útil de un evento: 0 si el evento no trae una medida creíble. */
 export function keyboardEventHeight(event: KeyboardMeasure | null | undefined): number {
   const height = event?.endCoordinates?.height;
   return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : 0;
 }
 
-/**
- * La barra de acción fija se retira mientras el teclado está abierto y vuelve
- * cuando se cierra. La decisión no mira la geometría medida: un alto cero o
- * desconocido no la cambia, porque cualquier cuenta de píxeles depende del
- * dispositivo y ya falló dos veces. Es la única regla de visibilidad.
- */
 export function actionBarVisible(state: Pick<KeyboardState, "visible">): boolean {
   return !state.visible;
 }
 
-/**
- * Sigue el teclado real sin configuración nativa: escucha sus eventos y devuelve
- * el último alto medido. Se limpia al desmontar para no dejar escuchas colgadas.
- */
 export function useKeyboardState(): KeyboardState {
   const [state, setState] = useState<KeyboardState>(KEYBOARD_HIDDEN);
 
@@ -65,4 +42,59 @@ export function useKeyboardState(): KeyboardState {
   }, []);
 
   return state;
+}
+
+export function keyboardEventScreenY(event: KeyboardMeasure | null | undefined): number {
+  const screenY = event?.endCoordinates?.screenY;
+  return typeof screenY === "number" && Number.isFinite(screenY) && screenY > 0 ? screenY : 0;
+}
+
+const SCROLL_TOLERANCE = 1;
+
+export interface FocusedFieldGeometry {
+  scrollY: number;
+  viewportTop: number;
+  viewportBottom: number;
+  fieldTop: number;
+  fieldHeight: number;
+  marginTop: number;
+  marginBottom: number;
+}
+
+export function computeKeyboardScrollY(input: FocusedFieldGeometry): number | null {
+  const { scrollY, viewportTop, viewportBottom, fieldTop, fieldHeight, marginTop, marginBottom } = input;
+  if (
+    !Number.isFinite(scrollY) ||
+    !Number.isFinite(viewportTop) ||
+    !Number.isFinite(viewportBottom) ||
+    !Number.isFinite(fieldTop) ||
+    !Number.isFinite(fieldHeight) ||
+    !Number.isFinite(marginTop) ||
+    !Number.isFinite(marginBottom)
+  ) {
+    return null;
+  }
+
+  if (viewportBottom - viewportTop <= 0 || fieldHeight <= 0) {
+    return null;
+  }
+
+  const safeTop = viewportTop + Math.max(0, marginTop);
+  const fieldBottom = fieldTop + fieldHeight;
+  const overflowBottom = fieldBottom + Math.max(0, marginBottom) - viewportBottom;
+
+  if (overflowBottom > SCROLL_TOLERANCE) {
+    const maxShiftDown = Math.max(0, fieldTop - safeTop);
+    const shiftDown = Math.min(overflowBottom, maxShiftDown);
+    if (shiftDown <= SCROLL_TOLERANCE) return null;
+    return Math.max(0, scrollY + shiftDown);
+  }
+
+  const overflowTop = safeTop - fieldTop;
+  if (overflowTop > SCROLL_TOLERANCE) {
+    const nextY = Math.max(0, scrollY - overflowTop);
+    return Math.abs(nextY - scrollY) <= SCROLL_TOLERANCE ? null : nextY;
+  }
+
+  return null;
 }
