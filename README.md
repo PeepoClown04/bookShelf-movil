@@ -23,11 +23,13 @@ El recorrido de un dato, de la pantalla a la base:
 
 1. `apps/mobile/app/scan.tsx` abre la cámara y lee el código de barras del ISBN.
 2. `app/pending.tsx` revisa la captura; al confirmarla se arma el comando del
-   libro. Si el proveedor no conoce el ISBN, cae en `app/draft/[isbn].tsx`.
-3. `apps/mobile/features/catalog/lib/api-catalog.ts` es el único archivo que
-   conoce las rutas, y `apps/mobile/lib/api.ts` el único que conoce la URL y el
-   token: manda `PUT /books/:clientId` y todas las pantallas leen `GET /books`
-   con react-query.
+   libro. Si el proveedor no conoce el ISBN, se completa a mano en la misma
+   revisión o en `app/register.tsx` (y cualquier ejemplar en `app/book/[clientId].tsx`
+   puede enriquecerse después por ISBN).
+3. `apps/mobile/lib/offline/api-catalog.ts` conoce las rutas del catálogo (junto
+   con `lib/identity.ts` para cuentas y `lib/isbn-lookup.ts` para ISBN); `lib/api.ts`
+   expone `baseUrl` y `lib/client.ts` gestiona el token y el transporte: manda
+   `PUT /books/:clientId` y todas las pantallas leen `GET /books` con react-query.
 4. `apps/api/src/modules/books/` valida el cuerpo con el contrato de
    `packages/shared`, aplica la regla en el servicio y escribe con Mongoose.
 5. MongoDB Atlas guarda `books`, `authors`, `reading_sessions`, `accounts` e
@@ -44,12 +46,16 @@ lo último que se vio.
 
 | Método y ruta | Autenticación | Qué hace |
 | --- | --- | --- |
-| `POST /accounts` | pública | Crea la cuenta y devuelve el token una sola vez |
-| `GET /accounts/me` | token | Valida un código de restauración |
-| `GET /books` | token | Catálogo de la cuenta, con `?status=` y `?q=` |
-| `GET /books/:clientId` | token | Ficha de un ejemplar |
-| `PUT /books/:clientId` | token | Crea o reemplaza el ejemplar: idempotente por `clientId` |
-| `DELETE /books/:clientId` | token | Borra el ejemplar; el historial de estados permanece |
+| `GET /health` | pública | Estado del servidor y la base (`503 DB_UNAVAILABLE` si no hay conexión) |
+| `POST /accounts` | pública, con límite de tasa | Crea la cuenta y devuelve el token una sola vez |
+| `GET /accounts/me` | token, con límite de tasa | Valida un código de restauración |
+| `DELETE /accounts/me` | token, con límite de tasa | Marca la cuenta como eliminada (`401 ACCOUNT_GONE`) y borra libros y sesiones |
+| `GET /books` | token, con límite de tasa | Catálogo de la cuenta, con `?status=`, `?q=`, `?limit=`, `?cursor=` y `?since=` |
+| `GET /books/:clientId` | token, con límite de tasa | Ficha de un ejemplar |
+| `GET /books/:clientId/sessions` | token, con límite de tasa | Historial de transiciones de estado del ejemplar |
+| `PUT /books/:clientId` | token, con límite de tasa | Crea o reemplaza el ejemplar: idempotente por `clientId` |
+| `DELETE /books/:clientId` | token, con límite de tasa | Borra el ejemplar; el historial de estados permanece |
+| `GET /export/catalog` | token, con límite de tasa | Exportación paginada del catálogo (respaldo CSV/JSON) |
 | `GET /isbn/:isbn` | pública, con límite de tasa | Metadatos del ISBN: caché y proveedores |
 
 El token viaja en `Authorization: Bearer` y `middleware/auth.ts` resuelve el
@@ -74,13 +80,17 @@ con `authorKeys`, que apunta a `authors.nameKey`: ahí sí importa la unicidad,
 porque dos libros del mismo autor no deben crear dos autores. La duplicación se
 acepta y se paga en un solo sitio: al registrar.
 
-Índices declarados en los esquemas Mongoose (`apps/api/src/modules/*/schema.ts`):
+Índices declarados en los esquemas Mongoose (`apps/api/src/modules/*/schema.ts` y `model.ts`):
 único `{ accountId, clientId }` y `{ accountId, isbn }` en `books`, que son la
 clave de idempotencia del `PUT` y el freno al ejemplar duplicado;
-`{ accountId, status }` para el filtro y un índice de texto `{ title, authors }`
-para Buscar; único `{ nameKey }` en `authors`; `{ bookClientId, changedAt: -1 }`
-en `reading_sessions`; único `{ tokenHash }` en `accounts`; único `{ isbn }` más
-un TTL sobre `resolvedAt` en `isbn_metadata`.
+`{ accountId, status }` para el filtro, `{ accountId, updatedAt: -1 }` para
+sincronización incremental y paginación, y un índice de texto `{ title, authors }`
+para Buscar, con `{ default_language: "none", language_override: "_textLanguage" }`:
+`books.language` guarda códigos ISO o MARC (`cs`, `ja`, `spa`, `eng`) que el
+stemmer rechaza con el error 17262 si no se le aparta de esa columna; único
+`{ nameKey }` en `authors`; `{ accountId, bookClientId, changedAt: -1 }` en
+`reading_sessions`; únicos `{ tokenHash }` y `{ accountId }` en `accounts`;
+único `{ isbn }` más un TTL sobre `resolvedAt` en `isbn_metadata`.
 
 ## Variables de entorno
 
@@ -98,7 +108,10 @@ cuáles son obligatorias, sus valores por defecto y qué significa cada una.
 | `NODE_ENV` | no (`development`) | Entorno del proceso |
 | `GOOGLE_BOOKS_API_KEY` | no | Metadatos de ISBN. Sin ella el servidor arranca y las ediciones se resuelven con Open Library |
 | `GOOGLE_BOOKS_TIMEOUT_MS` | no (5000) | Espera máxima a Google Books |
-| `OPEN_LIBRARY_TIMEOUT_MS` | no (20000) | Espera máxima al proveedor de respaldo |
+| `OPEN_LIBRARY_TIMEOUT_MS` | no (8000) | Espera máxima al proveedor de respaldo |
+| `ISBN_RESOLUTION_DEADLINE_MS` | no | Plazo total para resolver un ISBN entre caché y proveedores |
+| `TRUST_PROXY` | no (1) | Número de proxies confiables delante de Express para rate limit |
+| `MONGODB_DB` | no (`bookshelf`) | Base usada por `database/run.mjs` (`apps/api` usa el nombre incluido en `MONGO_URI`) |
 
 `apps/mobile/.env`
 
@@ -146,8 +159,10 @@ no está; con `--env-file` a secas, Node aborta antes con un `not found` que no
 dice nada de `MONGO_URI`. `database/run.sh` ya usa la variante tolerante.
 
 `database/run.mjs` es el único ejecutor: no hace falta Docker ni `mongosh`.
-Acepta `schema`, `seed`, `reject`, `reset`, `all` y `--self-check` (esta última
-verifica el ejecutor y el parseo de `database/**/*.js` sin abrir conexión).
+Acepta `schema`, `seed`, `reject`, `reset`, `clean`, `all` y `--self-check` (esta
+última verifica el ejecutor y el parseo de `database/**/*.js` sin abrir conexión).
+`clean` hace los dos pasos que antes pedían `mongosh`: borra el índice de texto
+heredado de `books` y vacía la caché de ISBN, que se re-resuelve sola.
 
 Si el cluster ya tiene las colecciones de una versión anterior del modelo, los
 validadores no se pueden aplicar sobre documentos con la forma vieja. En ese caso,
@@ -158,8 +173,29 @@ node --env-file-if-exists=apps/api/.env database/run.mjs reset
 node --env-file-if-exists=apps/api/.env database/run.mjs all
 ```
 
-`reset` borra `books`, `authors`, `reading_sessions` e `isbn_metadata`. Es
-destructivo y por eso no forma parte de `all`.
+`reset` borra las cinco colecciones (`books`, `authors`, `reading_sessions`, `accounts` e `isbn_metadata`). Es destructivo y por eso no forma parte de `all`.
+
+### Cambiar un índice que ya existe
+
+MongoDB no actualiza un índice cuando cambian sus opciones: un `createIndex` con
+el mismo nombre y opciones distintas falla con `IndexOptionsConflict` (código 85)
+y el índice viejo se queda en su sitio. Para cambiarlo, bórralo con el ejecutor del
+repo y deja que la API lo recree:
+
+```bash
+node --env-file-if-exists=apps/api/.env database/run.mjs clean
+npm run server
+```
+
+`clean` borra el índice de texto heredado de `books` y vacía la caché
+`isbn_metadata`; es idempotente, así que repetirlo no falla. Con la API arrancada,
+Mongoose crea al conectar los índices que falten.
+
+**Los índices viven en la base, no en el proceso**, así que este paso no necesita
+a Render; lo que sí necesita un `push` es el código que declara el índice, porque
+Render despliega desde el repositorio. Un despliegue de Render con el código viejo
+que arrancara entre el borrado y tu `npm run server` volvería a crear el índice
+viejo.
 
 API:
 
