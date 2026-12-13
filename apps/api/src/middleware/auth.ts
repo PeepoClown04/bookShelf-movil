@@ -2,8 +2,7 @@ import type { RequestHandler } from "express";
 import { HttpError } from "../lib/http.js";
 
 export interface AccountLookup {
-  /** Busca por hash del token; nunca recibe el token en claro. */
-  findByTokenHash(tokenHash: string): Promise<{ accountId: string } | null>;
+  findByTokenHash(tokenHash: string): Promise<{ accountId: string; createdAt?: Date; deleted?: boolean } | null>;
 }
 
 export interface AuthDeps {
@@ -13,12 +12,6 @@ export interface AuthDeps {
 
 const BEARER = /^Bearer\s+(\S+)$/i;
 
-/**
- * Autenticación por token en `Authorization`.
- *
- * El `accountId` sale del token y de ningún otro lado: aceptarlo del cuerpo
- * o de la query dejaría que cualquiera leyera la biblioteca de otra cuenta.
- */
 export function createAuthMiddleware(deps: AuthDeps): RequestHandler {
   return (req, res, next): void => {
     const header = req.headers.authorization;
@@ -41,18 +34,29 @@ export function createAuthMiddleware(deps: AuthDeps): RequestHandler {
           next(new HttpError(401, "UNAUTHORIZED", "Unknown token"));
           return;
         }
+        if (account.deleted === true) {
+          next(new HttpError(401, "ACCOUNT_GONE", "Account has been deleted"));
+          return;
+        }
         res.locals["accountId"] = account.accountId;
+        if (account.createdAt !== undefined) {
+          res.locals["accountCreatedAt"] = account.createdAt;
+        }
         next();
       })
       .catch(next);
   };
 }
 
-/** El `accountId` lo escribe el middleware de arriba y nadie más. */
 export function requireAccountId(res: { locals: Record<string, unknown> }): string {
   const accountId = res.locals["accountId"];
   if (typeof accountId !== "string" || accountId === "") {
     throw new Error("protected route reached without a resolved account");
   }
   return accountId;
+}
+
+export function getResolvedAccountCreatedAt(res: { locals: Record<string, unknown> }): Date | null {
+  const createdAt = res.locals["accountCreatedAt"];
+  return createdAt instanceof Date ? createdAt : null;
 }
