@@ -1,20 +1,12 @@
 import { bookFormSchema, classifyIsbn, normalizeIsbn } from "@bookshelf/shared";
-import type { CatalogEntry } from "./api-catalog.js";
+import type { CatalogEntry } from "@/lib/offline/api-catalog.js";
 import { findDuplicateIsbn } from "./entry-rules.js";
 import type { CaptureStatus, PendingCapture } from "./captures.js";
 
-/**
- * Operaciones puras del lote de capturas: no tocan el store de capturas ni el
- * API. Confirmar no escribe el ejemplar: devuelve el `CatalogEntry` listo para
- * `putBook`, junto con las capturas ya marcadas como insertadas.
- */
-
-/** Estados en los que un pendiente todavía puede cambiar. */
 const OPEN_STATUSES: readonly CaptureStatus[] = [
   "queued",
   "needs-manual",
   "proposal-ready",
-  "already-owned",
 ];
 
 export type CaptureFailure = PendingCapture["attempt"]["lastReason"];
@@ -58,11 +50,6 @@ function replacePending(
   return pending.map((item) => (item.captureId === captureId ? update(item) : item));
 }
 
-/**
- * Registra un escaneo como pendiente. La comprobación de duplicados vive acá,
- * dentro de la misma operación que escribe: fuera de ella, dos escaneos del mismo
- * ISBN podrían crear dos pendientes.
- */
 export function captureBatch(
   pending: readonly PendingCapture[],
   catalog: readonly CatalogEntry[],
@@ -83,24 +70,23 @@ export function captureBatch(
   }
 
   const owned = findDuplicateIsbn(catalog, isbn) !== null;
+  // No se guarda como captura: Pendientes no la listaría y bloquearía re-escanear si el libro se borra.
+  if (owned) return { status: "already-owned", pending: [...pending] };
 
   const capture: PendingCapture = {
     captureId: input.captureId,
     isbn,
     batchId: input.batchId,
     capturedAt: input.capturedAt,
-    status: owned ? "already-owned" : "queued",
+    status: "queued",
     repetitions: 0,
     attempt: { count: 0, lastAttemptAt: null, lastReason: null },
     proposal: null,
   };
 
-  return owned
-    ? { status: "already-owned", pending: [...pending, capture] }
-    : { status: "queued", pending: [...pending, capture] };
+  return { status: "queued", pending: [...pending, capture] };
 }
 
-/** El pendiente sigue visible y conserva su ISBN: solo cambia lo que se sabe de él. */
 export function markCaptureFailure(
   pending: readonly PendingCapture[],
   captureId: string,
@@ -108,7 +94,7 @@ export function markCaptureFailure(
   at: string,
 ): PendingCapture[] {
   return replacePending(pending, captureId, (item) => {
-    if (!isOpen(item) || item.status === "already-owned") return item;
+    if (!isOpen(item)) return item;
     return {
       ...item,
       status: "needs-manual",
@@ -129,16 +115,16 @@ export function applyProposal(
   proposal: Proposal,
 ): PendingCapture[] {
   return replacePending(pending, captureId, (item) => {
-    if (!isOpen(item) || item.status === "already-owned") return item;
-    return { ...item, status: "proposal-ready", proposal };
+    if (!isOpen(item)) return item;
+    return {
+      ...item,
+      status: "proposal-ready",
+      proposal,
+      attempt: { ...item.attempt, lastReason: null },
+    };
   });
 }
 
-/**
- * Convierte el pendiente en ejemplar. Reusa el `captureId` como `clientId`: si el
- * guardado se repite, la idempotencia del API por `clientId` lo reconoce. La
- * escritura real la hace `putBook`; aquí solo se valida y se arma.
- */
 export function confirmCapture(
   pending: readonly PendingCapture[],
   catalog: readonly CatalogEntry[],
@@ -150,7 +136,6 @@ export function confirmCapture(
   if (capture === undefined) return { status: "missing" };
   // Descartar es definitivo: una confirmación tardía no puede resucitar el pendiente.
   if (capture.status === "discarded") return { status: "not-open", pending: [...pending] };
-  if (capture.status === "already-owned") return { status: "duplicate", pending: [...pending] };
 
   const parsed = bookFormSchema.safeParse({ ...fields, isbn: capture.isbn });
   if (!parsed.success) {
@@ -183,6 +168,25 @@ export function discardCapture(pending: readonly PendingCapture[], captureId: st
   return replacePending(pending, captureId, (item) =>
     item.status === "inserted" ? item : { ...item, status: "discarded" },
   );
+}
+
+export function markCaptureQueued(pending: readonly PendingCapture[], captureId: string): PendingCapture[] {
+  return replacePending(pending, captureId, (item) =>
+    item.status === "needs-manual"
+      ? { ...item, status: "queued", attempt: { ...item.attempt, lastReason: null } }
+      : item,
+  );
+}
+
+export function discardCapturesMatchingIsbn(pending: readonly PendingCapture[], isbn: string): PendingCapture[] {
+  const target = normalizeIsbn(isbn);
+  let changed = false;
+  const next = pending.map((item) => {
+    if (!isOpen(item) || !sameIsbn(item.isbn, target)) return item;
+    changed = true;
+    return { ...item, status: "discarded" as const };
+  });
+  return changed ? next : (pending as PendingCapture[]);
 }
 
 

@@ -1,52 +1,77 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { BookFields } from "@bookshelf/shared";
+import { reasonFor } from "@/lib/api-reasons";
 import { hapticSuccess } from "@/lib/haptics";
+import { BookCommandError } from "@/lib/offline/api-catalog.js";
 import { useSync } from "@/lib/offline/catalog-sync.js";
 import { confirmCapture } from "./batch";
-import { updateCaptures, useCaptures } from "./captures";
-import { useBooks } from "./use-catalog";
+import { getCaptures, updateCaptures } from "./captures";
 
-/**
- * Confirmar una revisión: la pantalla compone y el hook ejecuta la secuencia —
- * escribir el ejemplar por su `clientId`, retirar la captura de la sesión y
- * refrescar el catálogo — devolviendo el `busy` y el error visibles.
- */
+const FIELD_LABELS: Record<string, string> = {
+  title: "título",
+  authors: "autores",
+  isbn: "ISBN",
+  publisher: "editorial",
+  publishedYear: "año",
+  pageCount: "páginas",
+  synopsis: "sinopsis",
+  language: "idioma",
+  status: "estado",
+};
+
 export function useConfirmCapture() {
   const sync = useSync();
-  const books = useBooks();
-  const captures = useCaptures();
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const [errorState, setErrorState] = useState<{ captureId: string; message: string } | null>(null);
 
   const confirm = useCallback(async (captureId: string, fields: Partial<BookFields>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(captureId);
-    setError(null);
-    // Validar y armar el ejemplar es puro; escribirlo lo hace el API.
-    const outcome = confirmCapture(captures, books.data ?? [], captureId, fields, new Date().toISOString());
+    setErrorState(null);
+    const outcome = confirmCapture(getCaptures(), sync.view(), captureId, fields, new Date().toISOString());
     if (outcome.status !== "confirmed") {
+      busyRef.current = false;
       setBusy(null);
-      setError(
-        outcome.status === "invalid"
-          ? `Revisa los datos obligatorios: ${outcome.fields.join(", ")}.`
-          : outcome.status === "duplicate"
-            ? "Ese ISBN ya está en tu biblioteca."
-            : "Esa captura ya no está abierta.",
-      );
+      const labels = outcome.status === "invalid"
+        ? outcome.fields.map((field) => FIELD_LABELS[field] ?? field).join(", ")
+        : "";
+      setErrorState({
+        captureId,
+        message:
+          outcome.status === "invalid"
+            ? `Revisa los datos del libro: ${labels}.`
+            : outcome.status === "duplicate"
+              ? "Ese ISBN ya está en tu biblioteca."
+              : "Esa captura ya no está abierta.",
+      });
       return;
     }
     try {
-      // Confirmar también entra por la cola: la captura no se pierde si la red falla.
       await sync.record(outcome.entry);
-      updateCaptures(() => outcome.pending);
+      // Actualización funcional para no pisar enriquecimientos llegados durante el await.
+      updateCaptures((current) =>
+        current.map((item) => (item.captureId === captureId ? { ...item, status: "inserted" as const } : item)),
+      );
       hapticSuccess();
-    } catch {
-      setError("No pudimos guardar la revisión. Intenta de nuevo.");
+    } catch (cause) {
+      const serverReason = cause instanceof BookCommandError ? reasonFor(cause.apiCode) : null;
+      setErrorState({
+        captureId,
+        message: serverReason ?? "No pudimos guardar la revisión. Intenta de nuevo.",
+      });
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
-  }, [captures, books.data, sync]);
+  }, [sync]);
 
-  const dismissError = useCallback(() => setError(null), []);
+  const dismissError = useCallback(() => setErrorState(null), []);
+  const errorFor = useCallback(
+    (captureId: string) => (errorState?.captureId === captureId ? errorState.message : null),
+    [errorState],
+  );
 
-  return { confirm, busy, error, dismissError };
+  return { confirm, busy, error: errorState?.message ?? null, errorFor, dismissError };
 }

@@ -1,36 +1,65 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { StyleSheet, Text, View, type TextInputInstance } from "react-native";
 import type { BookFields } from "@bookshelf/shared";
 import { validateManualEntry, type ManualError } from "../lib/pending-review";
-import { DISABLED_OPACITY, MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
+import { Button } from "@/components/Button";
+import { TextField } from "@/components/TextField";
+import { moveAccessibilityFocus } from "@/lib/a11y-focus";
+import { spacing, typography, useThemeColors } from "@/lib/theme";
 
 const ERROR_LABELS: Record<string, string> = {
   "title:required": "Escribe un título para guardarlo.",
   "title:too-long": "El título es demasiado largo.",
   "isbn:invalid": "El ISBN no es válido.",
   "status:invalid": "El estado elegido no es válido.",
+  "other:invalid": "Algunos datos del proveedor no son válidos. Revisa o descarta esta captura.",
 };
 
-function messageOf(errors: readonly ManualError[]): string | null {
-  const first = errors[0];
-  if (first === undefined) return null;
-  return ERROR_LABELS[`${first.field}:${first.code}`] ?? "Revisa los datos.";
+function messageOf(error: ManualError): string {
+  return ERROR_LABELS[`${error.field}:${error.code}`] ?? "Revisa los datos.";
 }
 
 interface Props {
   isbn: string;
   title: string;
   authors: string;
+  publisher?: string | null;
+  publishedYear?: number | null;
+  pageCount?: number | null;
+  coverUrl?: string | null;
+  synopsis?: string;
+  language?: string;
   busy: boolean;
+  onDirty?: () => void;
   onConfirm: (fields: BookFields) => void;
 }
 
 /** El título es obligatorio; el resto lo valida la regla compartida del ejemplar. */
-export function PendingReviewForm({ isbn, title, authors, busy, onConfirm }: Props) {
+export function PendingReviewForm({
+  isbn,
+  title,
+  authors,
+  publisher,
+  publishedYear,
+  pageCount,
+  coverUrl,
+  synopsis,
+  language,
+  busy,
+  onDirty,
+  onConfirm,
+}: Props) {
   const colors = useThemeColors();
   const [formTitle, setFormTitle] = useState(title);
   const [formAuthors, setFormAuthors] = useState(authors);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<readonly ManualError[]>([]);
+  const titleRef = useRef<TextInputInstance>(null);
+  const authorsRef = useRef<TextInputInstance>(null);
+
+  const errorFor = (field: string) => {
+    const found = errors.find((item) => item.field === field);
+    return found === undefined ? undefined : messageOf(found);
+  };
 
   const submit = () => {
     const result = validateManualEntry({
@@ -40,79 +69,82 @@ export function PendingReviewForm({ isbn, title, authors, busy, onConfirm }: Pro
         .split(",")
         .map((author) => author.trim())
         .filter((author) => author !== ""),
+      publisher,
+      publishedYear,
+      pageCount,
+      coverUrl,
+      synopsis,
+      language,
     });
 
     if (!result.ok) {
-      setError(messageOf(result.errors));
+      setErrors(result.errors);
+      // El lector no busca el campo solo: el foco cae en el primero inválido.
+      const first = result.errors[0];
+      moveAccessibilityFocus(first?.field === "authors" ? authorsRef.current : titleRef.current);
       return;
     }
 
-    setError(null);
+    setErrors([]);
     onConfirm(result.fields);
   };
 
+  const unrenderedError = errors.find(
+    (item) => item.field === "other" || item.field === "isbn" || item.field === "status",
+  );
+
   return (
     <View style={styles.form}>
-      <TextInput
+      <TextField
+        ref={titleRef}
+        label="Título"
+        placeholder="El título del libro"
         value={formTitle}
-        onChangeText={setFormTitle}
-        placeholder="Título"
-        placeholderTextColor={colors.textMuted}
+        onChangeText={(value) => {
+          onDirty?.();
+          setFormTitle(value);
+          setErrors((current) => current.filter((item) => item.field !== "title"));
+        }}
+        error={errorFor("title")}
         autoCapitalize="words"
-        accessibilityLabel="Título del ejemplar"
-        style={[
-          typography.body,
-          styles.input,
-          { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-        ]}
+        returnKeyType="next"
+        onSubmitEditing={() => authorsRef.current?.focus()}
       />
-      <TextInput
-        value={formAuthors}
-        onChangeText={setFormAuthors}
+      <TextField
+        ref={authorsRef}
+        label="Autores"
         placeholder="Autor o autores, separados por coma"
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel="Autor del ejemplar"
-        style={[
-          typography.body,
-          styles.input,
-          { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-        ]}
+        value={formAuthors}
+        onChangeText={(value) => {
+          onDirty?.();
+          setFormAuthors(value);
+          setErrors((current) => current.filter((item) => item.field !== "authors"));
+        }}
+        error={errorFor("authors")}
+        returnKeyType="done"
+        onSubmitEditing={submit}
       />
-      {error === null ? null : (
-        <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert">
-          {error}
+      {unrenderedError === undefined ? null : (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[typography.caption, { color: colors.error }]}
+        >
+          {messageOf(unrenderedError)}
         </Text>
       )}
-      <Pressable
+      <Button
+        label="Confirmar"
         onPress={submit}
-        disabled={busy}
-        accessibilityRole="button"
+        busy={busy}
+        icon="checkmark"
         accessibilityLabel="Guardar el ejemplar con estos datos"
-        accessibilityState={{ disabled: busy, busy }}
-        style={({ pressed }) => [
-          styles.confirm,
-          { backgroundColor: colors.primary, opacity: busy || pressed ? DISABLED_OPACITY : 1 },
-        ]}
-      >
-        <Text style={[typography.label, { color: colors.onPrimary }]}>Confirmar</Text>
-      </Pressable>
+        variant="primary"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: spacing.xs },
-  input: {
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  confirm: {
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.sm,
-  },
+  form: { gap: spacing.sm },
 });

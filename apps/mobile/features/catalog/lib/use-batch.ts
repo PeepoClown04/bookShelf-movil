@@ -11,7 +11,6 @@ import { captureWithEnrichment } from "./batch-enrichment.js";
 import { useCaptures } from "./captures.js";
 import { useBooks } from "./use-catalog.js";
 
-/** El lote de la visita: guarda cada ISBN escaneado como pendiente en memoria. */
 export function useBatch() {
   const { baseUrl } = useApiConfig();
   const books = useBooks();
@@ -21,7 +20,6 @@ export function useBatch() {
 
   const scan = useCallback(
     async (isbn: string): Promise<CaptureResult> => {
-      // El aviso anterior ya no aplica: empieza otra captura.
       dispatch(null);
       const result = await captureWithEnrichment(
         {
@@ -39,14 +37,15 @@ export function useBatch() {
     [batchId, baseUrl, books.data],
   );
 
+  const clearNotice = useCallback(() => dispatch(null), []);
+
   return {
     scan,
+    clearNotice,
     batchId,
     savedCount: session.savedCount,
     notice: session.notice,
     pending: captures,
-    // Sin catálogo no se puede decidir «ya lo tienes»: el visor anuncia el fallo
-    // y ofrece reintentar en vez de celebrar capturas como si nada pasara.
     catalogError: books.isError,
     refetchCatalog: books.refetch,
   };

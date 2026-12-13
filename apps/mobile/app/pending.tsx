@@ -2,25 +2,29 @@ import { Stack } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { EmptyState } from "@/components/EmptyState";
 import { ShelfLoadError } from "@/features/catalog/components/ShelfLoadError";
 import { PendingReviewCard } from "@/features/catalog/components/PendingReviewCard";
 import { discardCapture } from "@/features/catalog/lib/batch";
+import { retryCaptureEnrichment } from "@/features/catalog/lib/batch-enrichment";
 import { updateCaptures, useCaptures } from "@/features/catalog/lib/captures";
 import { listReviewable } from "@/features/catalog/lib/pending-review";
 import { useBooks } from "@/features/catalog/lib/use-catalog";
 import { useConfirmCapture } from "@/features/catalog/lib/use-confirm-capture";
+import { useApiConfig } from "@/lib/api";
 import { hapticWarning } from "@/lib/haptics";
+import { fetchIsbnMetadata } from "@/lib/isbn-lookup";
 import { radius, spacing, typography, useThemeColors } from "@/lib/theme";
 
-/** Revisión de lo que el escáner guardó sin reconocer. Nada se pierde por no saber su título. */
 export default function PendingScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const { baseUrl } = useApiConfig();
   const books = useBooks();
   const captures = useCaptures();
-  const { confirm, busy, error, dismissError } = useConfirmCapture();
+  const { confirm, busy, errorFor, dismissError } = useConfirmCapture();
   const [toDiscard, setToDiscard] = useState<string | null>(null);
 
   const items = useMemo(() => {
@@ -35,57 +39,76 @@ export default function PendingScreen() {
   }, [dismissError]);
 
   const askDiscard = useCallback((captureId: string) => {
-    // Descartar no se deshace: nunca ocurre sin una confirmación explícita.
     setToDiscard(captureId);
   }, []);
+
+  const retryItem = useCallback(
+    (captureId: string) => {
+      void retryCaptureEnrichment(
+        {
+          lookup: (code) => fetchIsbnMetadata(baseUrl, code),
+          now: () => new Date().toISOString(),
+        },
+        captureId,
+      );
+    },
+    [baseUrl],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: (typeof items)[number] }) => (
+      <PendingReviewCard
+        pending={item}
+        busy={busy === item.captureId}
+        error={errorFor(item.captureId)}
+        onClose={dismissError}
+        onRetry={() => retryItem(item.captureId)}
+        onConfirm={(fields) => {
+          void confirm(item.captureId, fields);
+        }}
+        onDiscard={() => askDiscard(item.captureId)}
+      />
+    ),
+    [askDiscard, busy, confirm, dismissError, errorFor, retryItem],
+  );
 
   return (
     <>
       <Stack.Screen options={{ title: "Revisar pendientes" }} />
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        {error === null ? null : (
-          <Text
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            style={[typography.caption, styles.error, { color: colors.error, backgroundColor: colors.surface }]}
-          >
-            {error}
-          </Text>
-        )}
-        {/* El catálogo es la fuente de verdad: sin él no se sabe si un libro
-            «ya lo tienes». Si la consulta falló, se dice y se ofrece reintentar. */}
-        {books.isError ? (
+        {books.isError && items.length === 0 ? (
           <ShelfLoadError
             message="No pudimos cargar tus pendientes."
             onRetry={() => void books.refetch()}
           />
-        ) : null}
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.captureId}
-          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.md }]}
-          renderItem={({ item }) => (
-            <PendingReviewCard
-              pending={item}
-              busy={busy === item.captureId}
-              onConfirm={(fields) => {
-                void confirm(item.captureId, fields);
-              }}
-              onDiscard={() => askDiscard(item.captureId)}
-            />
-          )}
-          ListEmptyComponent={
-            <EmptyState
-              title="No hay pendientes"
-              detail={
-                captures.length === 0
-                  // Nunca se escaneó nada: no se puede afirmar que todo ya tiene ficha.
-                  ? "Cuando escanees un ISBN que no se reconozca, aparecerá aquí para revisar."
-                  : "Todo lo que escaneaste ya tiene su ficha."
+        ) : (
+          <>
+            {books.isError ? (
+              <View style={[styles.inlineError, { backgroundColor: colors.surface }]}>
+                <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                  No pudimos actualizar tu biblioteca para validar duplicados.
+                </Text>
+                <Button label="Reintentar" onPress={() => void books.refetch()} variant="ghost" />
+              </View>
+            ) : null}
+            <FlatList
+              data={items}
+              keyExtractor={(item) => item.captureId}
+              contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.md }]}
+              renderItem={renderItem}
+              ListEmptyComponent={
+                <EmptyState
+                  title="No hay pendientes"
+                  detail={
+                    captures.length === 0
+                      ? "Cuando escanees un ISBN que no se reconozca, aparecerá aquí para revisar."
+                      : "Todo lo que escaneaste ya tiene su ficha."
+                  }
+                />
               }
             />
-          }
-        />
+          </>
+        )}
       </View>
       <ConfirmSheet
         open={toDiscard !== null}
@@ -107,5 +130,5 @@ export default function PendingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: spacing.lg },
   list: { gap: spacing.md, paddingVertical: spacing.md, flexGrow: 1 },
-  error: { padding: spacing.md, borderRadius: radius.sm },
+  inlineError: { padding: spacing.sm, borderRadius: radius.sm, gap: spacing.xs, marginTop: spacing.sm },
 });

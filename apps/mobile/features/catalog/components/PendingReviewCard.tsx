@@ -1,19 +1,23 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { BookFields } from "@bookshelf/shared";
-import { ACTION_BAR_ACTION_HEIGHT, ActionBar } from "@/components/ActionBar";
 import { BottomSheet } from "@/components/BottomSheet";
+import { Button } from "@/components/Button";
+import { CollapsibleSynopsis } from "@/components/CollapsibleSynopsis";
+import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import type { PendingCapture } from "../lib/captures";
 import {
-  confirmFields,
   describePending,
   disputedFields,
-  fieldsWithAlternative,
+  fieldsWithChosen,
   pendingCardSummary,
   type DisputableField,
+  type ObservedAlternative,
 } from "../lib/pending-review";
 import { PendingReviewForm } from "./PendingReviewForm";
-import { FIELD_LABELS, formatValue, sourceLabel } from "@/lib/metadata-labels";
+import { FIELD_LABELS, formatValue } from "@/lib/metadata-labels";
+import { languageLabel } from "@/lib/language-label";
 import { plural } from "@/lib/plural";
 import { DISABLED_OPACITY, MIN_TOUCH_TARGET, radius, spacing, typography, useThemeColors } from "@/lib/theme";
 
@@ -24,7 +28,6 @@ const FAILURE_LABELS: Record<string, string> = {
   invalid: "Los datos que llegaron no eran válidos",
 };
 
-/** Cuántas diferencias hay se dice en una línea: la lista no las abre. */
 function differencesCopy(count: number): string {
   if (count === 0) return "Sin diferencias · listo para confirmar";
   return `${count} ${plural(count, "diferencia", "diferencias")} por revisar`;
@@ -33,8 +36,11 @@ function differencesCopy(count: number): string {
 interface Props {
   pending: PendingCapture;
   busy: boolean;
+  error?: string | null;
   onConfirm: (fields: Partial<BookFields>) => void;
   onDiscard: () => void;
+  onRetry?: () => void;
+  onClose?: () => void;
 }
 
 /**
@@ -43,34 +49,52 @@ interface Props {
  * su acción fija; así ninguna acción queda debajo de las tarjetas anteriores y
  * ninguna disputa se expande dentro de la lista.
  */
-export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props) {
+export function PendingReviewCard({ pending, busy, error = null, onConfirm, onDiscard, onRetry, onClose }: Props) {
   const colors = useThemeColors();
   const summary = describePending(pending);
   const card = pendingCardSummary(pending);
   const [reviewing, setReviewing] = useState(false);
-  const [manual, setManual] = useState(summary.decision === "manual");
+  // `"auto"` sigue la llegada de la propuesta; solo cambia si la persona elige
+  // editar a mano o volver a la propuesta explícitamente.
+  const [mode, setMode] = useState<"auto" | "manual" | "proposal">("auto");
+  const manual = mode === "auto" ? summary.decision === "manual" : mode === "manual";
   // Revisar es opcional y nunca reemplaza nada por sí solo: se abre un campo a la vez.
   const [openField, setOpenField] = useState<DisputableField | null>(null);
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  // Lo elegido en las disputas: se aplica solo al confirmar. Elegir no guarda
+  // nada — la hoja sigue abierta para revisar el resto antes de decidir.
+  const [chosen, setChosen] = useState<Partial<Record<DisputableField, ObservedAlternative["value"]>>>({});
 
-  const informative = summary.decision === "informative";
   const incomplete = summary.decision === "manual";
   const proposal = pending.proposal;
-  const disputes = informative ? [] : disputedFields(pending);
-  const label = card.title ?? card.isbn;
-  const statusCopy = informative
-    ? "Ya está en tu biblioteca"
-    : incomplete
-      ? "Sin datos del libro"
-      : differencesCopy(card.differences);
-  const cardCopy = informative
-    ? "Ya está en tu biblioteca"
-    : incomplete
-      ? "Falta el título · completa a mano"
-      : differencesCopy(card.differences);
+  // La misma vista previa que el alta manual: si el proveedor trajo portada y
+  // metadatos, el pendiente los muestra antes de decidir. Sin propuesta, no hay
+  // nada que fingir: solo quedan el ISBN y el formulario a mano.
+  const coverUrl = proposal?.fields.coverUrl ?? null;
+  const cover = coverUrl !== null && failedCoverUrl !== coverUrl ? coverUrl : null;
+  const shownPublisher = typeof chosen.publisher === "string" ? chosen.publisher : (proposal?.fields.publisher ?? null);
+  const shownYear = typeof chosen.publishedYear === "number" ? chosen.publishedYear : (proposal?.fields.publishedYear ?? null);
+  const shownPages = typeof chosen.pageCount === "number" ? chosen.pageCount : (proposal?.fields.pageCount ?? null);
+  const details = [
+    shownPublisher,
+    shownYear == null ? null : String(shownYear),
+    shownPages == null ? null : `${shownPages} páginas`,
+  ].filter((value): value is string => value !== null && value !== "");
+  const language = languageLabel(proposal?.fields.language ?? undefined);
+  const disputes = disputedFields(pending);
+  // Lo elegido manda en pantalla: el título y la autoría ya reflejan la revisión.
+  const chosenTitle = typeof chosen.title === "string" && chosen.title.trim() !== "" ? chosen.title : null;
+  const label = chosenTitle ?? card.title ?? card.isbn;
+  const byline = Array.isArray(chosen.authors) ? chosen.authors.join(", ") : card.byline;
+  const statusCopy = incomplete ? "Sin datos del libro" : differencesCopy(card.differences);
+  const cardCopy = incomplete ? "Falta el título · completa a mano" : differencesCopy(card.differences);
 
   const close = () => {
     setReviewing(false);
     setOpenField(null);
+    setChosen({});
+    setMode("auto");
+    onClose?.();
   };
 
   return (
@@ -89,20 +113,37 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
           },
         ]}
       >
-        <Text style={[typography.label, { color: colors.textMuted }]}>{card.isbn}</Text>
-        <Text style={[typography.bodyStrong, { color: colors.text }]}>
-          {card.title ?? "Sin título todavía"}
-        </Text>
-        {card.byline === null ? null : (
-          <Text style={[typography.caption, { color: colors.textMuted }]}>
-            {card.byline}
-          </Text>
+        {cover === null ? null : (
+          <Image
+            source={cover}
+            style={styles.cardCover}
+            contentFit="contain"
+            cachePolicy="disk"
+            onError={() => setFailedCoverUrl(coverUrl)}
+            accessibilityLabel={`Portada de ${label}`}
+          />
         )}
-        <Text style={[typography.caption, { color: colors.textMuted }]}>{cardCopy}</Text>
+        <View style={styles.cardText}>
+          <Text style={[typography.label, { color: colors.textMuted }]}>{card.isbn}</Text>
+          <Text style={[typography.bodyStrong, { color: colors.text }]}>
+            {card.title ?? "Sin título todavía"}
+          </Text>
+          {card.byline === null ? null : (
+            <Text style={[typography.caption, { color: colors.textMuted }]}>
+              {card.byline}
+            </Text>
+          )}
+          <Text style={[typography.caption, { color: colors.textMuted }]}>{cardCopy}</Text>
+        </View>
       </Pressable>
 
       <BottomSheet visible={reviewing} onClose={close} closeLabel={`Cerrar la revisión de ${label}`} avoidKeyboard>
-        <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled">
+        <KeyboardAwareScrollView
+          style={styles.body}
+          contentContainerStyle={styles.bodyContent}
+          keyboardShouldPersistTaps="handled"
+          extraBottom={80}
+        >
           <Text accessibilityRole="header" style={[typography.heading, { color: colors.text }]}>
             {label}
           </Text>
@@ -110,8 +151,8 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
             {`${card.isbn} · ${statusCopy}`}
           </Text>
 
-          {card.byline === null ? null : (
-            <Text style={[typography.caption, { color: colors.textMuted }]}>{card.byline}</Text>
+          {byline === null ? null : (
+            <Text style={[typography.caption, { color: colors.textMuted }]}>{byline}</Text>
           )}
 
           {summary.failureReason === null ? null : (
@@ -120,11 +161,38 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
             </Text>
           )}
 
-          {summary.proposalSource === null ? null : (
-            <Text style={[typography.caption, { color: colors.textMuted }]}>
-              {`Datos de ${sourceLabel(summary.proposalSource)}`}
-            </Text>
+          {(summary.failureReason === "unavailable" || summary.failureReason === "timeout") && onRetry !== undefined ? (
+            <Button
+              label="Reintentar búsqueda"
+              accessibilityLabel="Reintentar búsqueda de metadatos"
+              variant="ghost"
+              icon="refresh-outline"
+              disabled={busy}
+              onPress={onRetry}
+              style={styles.inlineAction}
+            />
+          ) : null}
+
+          {cover === null ? null : (
+            <Image
+              source={cover}
+              style={styles.sheetCover}
+              contentFit="contain"
+              cachePolicy="disk"
+              onError={() => setFailedCoverUrl(coverUrl)}
+              accessibilityLabel={`Portada de ${label}`}
+            />
           )}
+
+          {details.length === 0 ? null : (
+            <Text style={[typography.caption, { color: colors.textMuted }]}>{details.join(" · ")}</Text>
+          )}
+
+          {language === null ? null : (
+            <Text style={[typography.caption, { color: colors.textMuted }]}>Idioma: {language}</Text>
+          )}
+
+          <CollapsibleSynopsis text={proposal?.fields.synopsis} resetKey={reviewing} />
 
           {summary.repetitions === 0 ? null : (
             <Text style={[typography.caption, { color: colors.textMuted }]}>
@@ -132,7 +200,7 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
             </Text>
           )}
 
-          {informative || manual ? null : (
+          {manual ? null : (
             <View style={styles.disputes}>
               {disputes.map(({ field, alternatives }) => {
                 const fieldLabel = FIELD_LABELS[field];
@@ -144,7 +212,7 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
                     <View style={styles.disputeRow}>
                       {shownAbove ? null : (
                         <Text style={[typography.caption, { color: colors.textMuted }]}>
-                          {`${fieldLabel}: ${formatValue(proposal?.fields[field])}`}
+                          {`${fieldLabel}: ${formatValue(chosen[field] ?? proposal?.fields[field])}`}
                         </Text>
                       )}
                       <Pressable
@@ -164,10 +232,15 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
                         {alternatives.map((alternative) => (
                           <Pressable
                             key={`${alternative.source}:${formatValue(alternative.value)}`}
-                            onPress={() => onConfirm(fieldsWithAlternative(pending, alternative))}
+                            onPress={() => {
+                              setChosen((current) => ({ ...current, [alternative.field]: alternative.value }));
+                              // La fila se pliega sola: seguir revisando lo demás
+                              // no exige cerrar a mano.
+                              setOpenField(null);
+                            }}
                             disabled={busy}
                             accessibilityRole="button"
-                            accessibilityLabel={`Elegir ${sourceLabel(alternative.source)} para ${fieldLabel}`}
+                            accessibilityLabel={`Elegir esta otra versión para ${fieldLabel}`}
                             accessibilityState={{ disabled: busy, busy }}
                             style={({ pressed }) => [
                               styles.button,
@@ -175,16 +248,44 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
                             ]}
                           >
                             <Text style={[typography.caption, { color: colors.text }]}>
-                              {`${formatValue(alternative.value)} · ${sourceLabel(alternative.source)}`}
+                              {formatValue(alternative.value)}
                             </Text>
                           </Pressable>
                         ))}
                       </View>
                     ) : null}
                     {isOpen ? (
-                      <Text style={[typography.caption, { color: colors.textMuted }]}>
-                        Puedes dejar el valor propuesto: revisar es opcional.
-                      </Text>
+                      chosen[field] === undefined ? (
+                        <Text style={[typography.caption, { color: colors.textMuted }]}>
+                          Puedes dejar el valor propuesto: revisar es opcional.
+                        </Text>
+                      ) : (
+                        // Elegir no es definitivo. Sin esto, una alternativa tocada
+                        // por error dejaba el valor propuesto inalcanzable y había que
+                        // descartar la captura y volver a escanear el libro.
+                        <Pressable
+                          onPress={() => {
+                            setChosen((current) => {
+                              const next = { ...current };
+                              delete next[field];
+                              return next;
+                            });
+                            setOpenField(null);
+                          }}
+                          disabled={busy}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Volver al valor propuesto para ${fieldLabel}`}
+                          accessibilityState={{ disabled: busy, busy }}
+                          style={({ pressed }) => [
+                            styles.button,
+                            { opacity: busy || pressed ? DISABLED_OPACITY : 1 },
+                          ]}
+                        >
+                          <Text style={[typography.label, { color: colors.primary }]}>
+                            {`Dejar el propuesto: ${formatValue(proposal?.fields[field])}`}
+                          </Text>
+                        </Pressable>
+                      )
                     ) : null}
                   </View>
                 );
@@ -192,58 +293,72 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
             </View>
           )}
 
-          {informative || !manual ? null : (
+          {!manual ? null : (
             <PendingReviewForm
               isbn={summary.isbn}
-              title={proposal?.fields.title ?? ""}
-              authors={(proposal?.fields.authors ?? []).join(", ")}
+              title={chosenTitle ?? proposal?.fields.title ?? ""}
+              authors={Array.isArray(chosen.authors) ? chosen.authors.join(", ") : (proposal?.fields.authors ?? []).join(", ")}
+              publisher={shownPublisher}
+              publishedYear={shownYear}
+              pageCount={shownPages}
+              coverUrl={proposal?.fields.coverUrl}
+              synopsis={proposal?.fields.synopsis ?? undefined}
+              language={proposal?.fields.language}
               busy={busy}
+              onDirty={() => {
+                if (mode === "auto") setMode("manual");
+              }}
               onConfirm={onConfirm}
             />
           )}
-          {/* Las acciones secundarias viajan con el contenido: así la ayuda
-              siempre se puede alcanzar y ninguna queda tras la barra. */}
+          {error == null ? null : (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[typography.caption, { color: colors.error }]}>
+              {error}
+            </Text>
+          )}
           <View style={styles.secondary}>
-            {informative || manual ? null : (
-              <Pressable
-                onPress={() => setManual(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Completar a mano"
-                style={({ pressed }) => [styles.button, { opacity: pressed ? DISABLED_OPACITY : 1 }]}
-              >
-                <Text style={[typography.label, { color: colors.primary }]}>Completar a mano</Text>
-              </Pressable>
-            )}
-            <Pressable
-              onPress={onDiscard}
-              disabled={busy}
-              accessibilityRole="button"
+            {!manual ? (
+              <Button
+                label="Completar a mano"
+                variant="ghost"
+                icon="create-outline"
+                onPress={() => setMode("manual")}
+              />
+            ) : proposal !== null ? (
+              <Button
+                label="Volver a la propuesta"
+                variant="ghost"
+                icon="arrow-back-outline"
+                onPress={() => setMode("proposal")}
+              />
+            ) : null}
+            <Button
+              label="Descartar"
               accessibilityLabel="Descartar el pendiente"
-              accessibilityState={{ disabled: busy, busy }}
-              style={({ pressed }) => [styles.button, { opacity: busy || pressed ? DISABLED_OPACITY : 1 }]}
-            >
-              <Text style={[typography.label, { color: colors.error }]}>Descartar</Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-
-        {/* La acción compartida, fija fuera del contenido: nunca depende del scroll. */}
-        {informative || manual ? null : (
-          <ActionBar>
-            <Pressable
-              onPress={() => onConfirm(confirmFields(pending))}
+              variant="destructive"
+              icon="trash-outline"
               disabled={busy}
-              accessibilityRole="button"
+              onPress={() => {
+                // Cerrar la hoja antes de pedir confirmación evita dos Modals simultáneos.
+                close();
+                onDiscard();
+              }}
+            />
+          </View>
+        </KeyboardAwareScrollView>
+
+        {manual ? null : (
+          <View style={[styles.footer, { borderTopColor: colors.separator }]}>
+            <Button
+              label="Confirmar"
               accessibilityLabel="Confirmar el ejemplar con los datos que encontramos"
-              accessibilityState={{ disabled: busy, busy }}
-              style={({ pressed }) => [
-                styles.confirm,
-                { backgroundColor: colors.primary, opacity: busy || pressed ? DISABLED_OPACITY : 1 },
-              ]}
-            >
-              <Text style={[typography.label, { color: colors.onPrimary }]}>Confirmar</Text>
-            </Pressable>
-          </ActionBar>
+              variant="primary"
+              size="lg"
+              icon="checkmark"
+              busy={busy}
+              onPress={() => onConfirm(fieldsWithChosen(pending, chosen))}
+            />
+          </View>
         )}
       </BottomSheet>
     </>
@@ -252,17 +367,23 @@ export function PendingReviewCard({ pending, busy, onConfirm, onDiscard }: Props
 
 const styles = StyleSheet.create({
   card: {
-    gap: spacing.xs,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.md,
     padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  cardText: { flex: 1, gap: spacing.xs },
+  cardCover: { width: 48, height: 72, borderRadius: radius.sm },
+  sheetCover: { width: 56, height: 84, borderRadius: radius.sm },
   body: { flexShrink: 1 },
   bodyContent: { gap: spacing.xs },
   dispute: { gap: spacing.xs },
-  disputes: { gap: spacing.xs },
+  disputes: { gap: spacing.sm },
   disputeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
-  alternatives: { gap: spacing.xs },
+  alternatives: { gap: spacing.sm },
+  inlineAction: { alignSelf: "flex-start" },
   secondary: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   button: {
     minHeight: MIN_TOUCH_TARGET,
@@ -270,11 +391,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.sm,
   },
-  confirm: {
-    minHeight: ACTION_BAR_ACTION_HEIGHT,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.sm,
+  footer: {
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
