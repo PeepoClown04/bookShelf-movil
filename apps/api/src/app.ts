@@ -11,6 +11,7 @@ import { createAuthorRepository } from "./modules/authors/repository.js";
 import { createBookRepository } from "./modules/books/repository.js";
 import { createBooksRouter } from "./modules/books/routes.js";
 import { createBookService, type BookService } from "./modules/books/service.js";
+import { createExportRouter } from "./modules/export/routes.js";
 import { createIsbnRouter } from "./modules/isbn/routes.js";
 import { createReadingSessionRepository } from "./modules/reading-sessions/repository.js";
 
@@ -79,6 +80,7 @@ export function createApp(env: Env, deps: AppDeps = {}): Express {
   app.use("/isbn", createRateLimit({ scope: "isbn", windowMs: 60_000, max: 60 }));
   app.use("/accounts", createRateLimit({ scope: "accounts", windowMs: 60_000, max: 20 }));
   app.use("/books", createRateLimit({ scope: "books", windowMs: 60_000, max: 120 }));
+  app.use("/export", createRateLimit({ scope: "export", windowMs: 60_000, max: 30 }));
 
   app.get("/health", (_req: Request, res: Response) => {
     if (!isDbReady()) {
@@ -99,6 +101,7 @@ export function createApp(env: Env, deps: AppDeps = {}): Express {
 
   app.use(createAccountsRouter({ accounts }));
   app.use(createBooksRouter({ books, accounts }));
+  app.use(createExportRouter({ books, accounts }));
   app.use(createIsbnRouter(env));
 
   app.use((_req: Request, res: Response) => {
