@@ -1,21 +1,25 @@
 import { Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useRef } from "react";
+import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ActionBar, useActionBarSpace } from "@/components/ActionBar";
+import { ActionBar } from "@/components/ActionBar";
 import { Button } from "@/components/Button";
+import { CollapsibleSynopsis } from "@/components/CollapsibleSynopsis";
+import { Icon } from "@/components/Icon";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { EmptyState } from "@/components/EmptyState";
+import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { ShelfLoadError } from "@/features/catalog/components/ShelfLoadError";
 import { ShelfSkeleton } from "@/features/catalog/components/ShelfSkeleton";
 import { BookEditForm } from "@/features/catalog/components/BookEditForm";
+import { BookReadingHistory } from "@/features/catalog/components/BookReadingHistory";
 import { BookSummary } from "@/features/catalog/components/BookSummary";
 import { DeleteBookLink, HeaderEditButton } from "@/features/catalog/components/DetailButton";
 import { useBookActions } from "@/features/catalog/lib/use-book-actions";
 import { useKeyboardState } from "@/lib/keyboard";
-import { spacing, typography, useThemeColors } from "@/lib/theme";
+import { DISABLED_OPACITY, MIN_TOUCH_TARGET, spacing, typography, useThemeColors } from "@/lib/theme";
 
-/** Ancho de ficha del esqueleto: la misma forma que la estantería en inicio. */
 function skeletonTileWidth(width: number): number {
   return Math.floor((width - spacing.lg * 2 - spacing.md * 2) / 3);
 }
@@ -24,10 +28,11 @@ export default function BookScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardState();
-  const actionBarRoom = useActionBarSpace({ insetBottom: insets.bottom, keyboardVisible: keyboard.visible });
   const headerHeight = useHeaderHeight();
   const {
+    clientId,
     shown,
+    removedRemotely,
     isPending,
     isError,
     refetch,
@@ -36,6 +41,11 @@ export default function BookScreen() {
     errors,
     error,
     busy,
+    canLookupIsbn,
+    hasMissingMetadata,
+    lookingUp,
+    lookupNotice,
+    lookupMetadata,
     startEditing,
     changeDraft,
     cancelEditing,
@@ -43,17 +53,37 @@ export default function BookScreen() {
     deleteConfirmation,
   } = useBookActions();
   const { width } = useWindowDimensions();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+
+  // Entrar en edición comparte scroll con la ficha: sin volver arriba, el
+  // formulario nacía desplazado con el primer campo cortado bajo el header.
+  useEffect(() => {
+    if (editing) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [editing]);
 
   // La ficha en pantalla es el último ejemplar visto: si la baja desmonta la escena con `router.back()`, ni el título ni las opciones del header cambian a mitad de vuelo o react-native-screens se cae.
   const title = editing ? "Editar libro" : "Ficha";
-  const headerRight = shown === null || editing ? undefined : () => <HeaderEditButton onPress={startEditing} busy={busy} />;
-  // La sinopsis la trae un proveedor: puede faltar, y eso se dice en pantalla.
-  const synopsis = (shown?.synopsis ?? "").trim();
-
+  const headerRight =
+    shown === null || editing || removedRemotely
+      ? undefined
+      : () => <HeaderEditButton onPress={startEditing} busy={busy} />;
+  const headerLeft = editing
+    ? () => (
+        <Pressable
+          onPress={cancelEditing}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel="Volver a la ficha sin guardar"
+          style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}
+          hitSlop={spacing.xs}
+        >
+          <Icon name="arrow-back" size={24} color={colors.text} />
+        </Pressable>
+      )
+    : undefined;
   return (
     <>
-      <Stack.Screen options={{ title, headerRight, headerBackVisible: !editing }} />
-      {/* El nombre del libro va en el cuerpo, no en el título: ahí nunca se trunca. */}
+      <Stack.Screen options={{ title, headerRight, headerLeft }} />
       <ConfirmSheet
         open={deleteConfirmation.open}
         title="¿Eliminar este libro?"
@@ -75,48 +105,99 @@ export default function BookScreen() {
           />
         </View>
       ) : shown === null ? (
-        // «No existe» solo se dice con la consulta bien terminada: la carga y el
-        // fallo tienen su propio estado arriba.
         <View style={[styles.container, { backgroundColor: colors.background }]}>
           <EmptyState title="No encontramos este libro en tu biblioteca." />
         </View>
       ) : (
-      <KeyboardAvoidingView style={[styles.screen, { backgroundColor: colors.background }]} behavior="padding" keyboardVerticalOffset={headerHeight}>
-      <ScrollView
+      <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView style={styles.screen} behavior="padding" enabled={keyboard.visible} keyboardVerticalOffset={headerHeight}>
+      <KeyboardAwareScrollView
+        ref={scrollRef}
+        style={styles.screen}
         contentContainerStyle={[
           styles.content,
-          // Con la barra montada reserva su alto; sin ella, el área segura y un respiro.
-          { paddingBottom: editing ? actionBarRoom : insets.bottom + spacing.xl },
+          { paddingBottom: editing ? spacing.xl : insets.bottom + spacing.xl },
         ]}
         keyboardShouldPersistTaps="handled"
       >
         {editing && draft !== null ? (
-          <BookEditForm draft={draft} errors={errors} onChange={changeDraft} />
+          <BookEditForm
+            draft={draft}
+            errors={errors}
+            onChange={changeDraft}
+            canLookupIsbn={canLookupIsbn}
+            lookingUp={lookingUp}
+            lookupNotice={lookupNotice}
+            onLookupIsbn={() => void lookupMetadata()}
+          />
         ) : (
           <>
             <BookSummary entry={shown} />
-            <Text style={[typography.bodyStrong, { color: colors.text }]}>Sinopsis</Text>
-            {synopsis === "" ? <EmptyState title="Este libro todavía no tiene sinopsis." />
-              : <Text style={[typography.body, { color: colors.text }]}>{synopsis}</Text>}
+            <CollapsibleSynopsis
+              text={shown.synopsis}
+              headingVariant="bodyStrong"
+              showHeadingWhenEmpty
+              emptyComponent={<EmptyState title="Este libro todavía no tiene sinopsis." />}
+              resetKey={clientId}
+            />
+            <BookReadingHistory clientId={shown.clientId} currentStatus={shown.status} />
           </>
         )}
 
-        {error === null ? null : (
-          <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert">
+        {!editing && !removedRemotely && hasMissingMetadata ? (
+          <View style={styles.lookup}>
+            <Button
+              label={lookingUp ? "Buscando datos…" : "Completar datos por ISBN"}
+              icon="search-outline"
+              variant="secondary"
+              busy={lookingUp}
+              onPress={() => void lookupMetadata()}
+            />
+            {lookupNotice === null ? null : (
+              <Text
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                style={[
+                  typography.caption,
+                  {
+                    color:
+                      lookupNotice.tone === "error"
+                        ? colors.error
+                        : lookupNotice.tone === "success"
+                          ? colors.primary
+                          : colors.textMuted,
+                  },
+                ]}
+              >
+                {lookupNotice.text}
+              </Text>
+            )}
+          </View>
+        ) : null}
+
+        {removedRemotely ? (
+          <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            Este libro ya no está en tu biblioteca (fue eliminado desde otro dispositivo).
+          </Text>
+        ) : null}
+
+        {!editing && error !== null ? (
+          <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
             {error}
           </Text>
-        )}
+        ) : null}
 
-        {editing ? null : <DeleteBookLink onPress={deleteConfirmation.ask} busy={busy} />}
+        {editing || removedRemotely ? null : <DeleteBookLink onPress={deleteConfirmation.ask} busy={busy} />}
 
-      </ScrollView>
+      </KeyboardAwareScrollView>
+      </KeyboardAvoidingView>
         {editing ? (
-          <ActionBar>
-            <Button label="Guardar cambios" onPress={() => void save()} busy={busy} variant="primary" size="lg" />
-            <Button label="Cancelar" onPress={cancelEditing} busy={busy} variant="secondary" />
+          <ActionBar error={error}>
+            <Button label="Guardar cambios" onPress={() => void save()} busy={busy} icon="checkmark" variant="primary" size="lg" />
+            <Button label="Cancelar" onPress={cancelEditing} disabled={busy} variant="secondary" />
           </ActionBar>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
       )}
     </>
   );
@@ -126,4 +207,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: spacing.lg },
   screen: { flex: 1 },
   content: { padding: spacing.lg, gap: spacing.lg },
+  lookup: { gap: spacing.xs },
+  headerBack: { minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: DISABLED_OPACITY },
 });

@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { radius, shadows, spacing, typography, useThemeColors } from "@/lib/theme";
 import { languageLabel } from "@/lib/language-label";
 import { isIncomplete } from "../lib/entry-rules.js";
-import type { CatalogEntry } from "../lib/api-catalog.js";
+import type { CatalogEntry } from "@/lib/offline/api-catalog";
 import { StarRating } from "./StarRating";
 
 interface Props {
@@ -19,7 +19,6 @@ export function BookSummary({ entry }: Props) {
     { label: "Editorial", value: entry.publisher },
     { label: "Año de publicación", value: entry.publishedYear === null ? null : String(entry.publishedYear) },
     { label: "Páginas", value: entry.pageCount === null ? null : String(entry.pageCount) },
-    // Un idioma desconocido no deja fila: la ficha dice solo lo que sabe.
     { label: "Idioma", value: languageLabel(entry.language) },
   ].filter((fact): fact is { label: string; value: string } => fact.value !== null && fact.value.trim() !== "");
 
@@ -68,7 +67,7 @@ export function BookSummary({ entry }: Props) {
       </View>
 
       {entry.rating !== null ? (
-        <View style={[styles.fact, styles.ratingFact]}>
+        <View style={[styles.fact, styles.ratingFact, { borderBottomColor: colors.separator }]}>
           <Text style={[typography.caption, { color: colors.textMuted }]}>Valoración</Text>
           <StarRating value={entry.rating} />
         </View>
@@ -81,7 +80,10 @@ export function BookSummary({ entry }: Props) {
       ) : null}
 
       {entry.notes === null || entry.notes.trim() === "" ? null : (
-        <Text style={[typography.body, { color: colors.text }]}>{entry.notes}</Text>
+        <View style={styles.note}>
+          <Text style={[typography.caption, { color: colors.textMuted }]}>Notas personales</Text>
+          <Text style={[typography.body, { color: colors.text }]}>{entry.notes}</Text>
+        </View>
       )}
     </View>
   );
@@ -90,10 +92,9 @@ export function BookSummary({ entry }: Props) {
 const styles = StyleSheet.create({
   container: { gap: spacing.sm },
   centered: { textAlign: "center" },
+  note: { gap: spacing.xs },
   facts: { borderTopWidth: 1, marginTop: spacing.md },
   fact: { flexDirection: "row", justifyContent: "space-between", gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1 },
-  // La valoración es el único dato con control propio: si la etiqueta crece con el
-  // texto al 200 %, las estrellas bajan a la línea siguiente en vez de apretarse.
   ratingFact: { flexWrap: "wrap" },
   value: { flexShrink: 1, textAlign: "right" },
   cover: {
@@ -105,7 +106,6 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: spacing.xs,
     boxShadow: shadows.raised,
   },
-  // La portada real no crece con la escala de fuente; el marcador sí necesita crecer.
   coverImage: { height: 252 },
   coverPlaceholder: { minHeight: 252, borderWidth: 1, padding: spacing.md, justifyContent: "space-between" },
 });

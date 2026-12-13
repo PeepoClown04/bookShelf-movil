@@ -1,8 +1,7 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@/components/Icon";
 import { DISABLED_OPACITY, MIN_TOUCH_TARGET, spacing, typography, useThemeColors } from "@/lib/theme";
 
-/** La edición vive en el header: lejos de la baja, que no tiene vuelta atrás. */
 export function HeaderEditButton({ onPress, busy }: { onPress: () => void; busy: boolean }) {
   const colors = useThemeColors();
 
@@ -20,10 +19,6 @@ export function HeaderEditButton({ onPress, busy }: { onPress: () => void; busy:
   );
 }
 
-/**
- * La baja cierra el contenido y no comparte zona con la acción principal: texto
- * rojo sin fondo ni borde, separado del resto y del área de navegación.
- */
 export function DeleteBookLink({ onPress, busy }: { onPress: () => void; busy: boolean }) {
   const colors = useThemeColors();
 
@@ -36,7 +31,10 @@ export function DeleteBookLink({ onPress, busy }: { onPress: () => void; busy: b
       accessibilityState={{ disabled: busy }}
       style={({ pressed }) => [styles.link, pressed && styles.pressed]}
     >
-      <Text style={[typography.body, { color: colors.error }]}>Eliminar libro</Text>
+      <View style={styles.linkRow}>
+        <Icon name="trash-outline" size={18} color={colors.error} />
+        <Text style={[typography.body, { color: colors.error }]}>Eliminar libro</Text>
+      </View>
     </Pressable>
   );
 }
@@ -55,5 +53,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     paddingHorizontal: spacing.md,
   },
+  linkRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   pressed: { opacity: DISABLED_OPACITY },
 });

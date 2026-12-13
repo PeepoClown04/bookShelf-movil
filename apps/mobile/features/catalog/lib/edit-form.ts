@@ -63,3 +63,111 @@ export function parseEditDraft(draft: EditDraft, entry: CatalogEntry): EditParse
   }
   return { ok: true, edit };
 }
+
+export interface EditMetadataExtras {
+  coverUrl?: string | null;
+  synopsis?: string;
+  language?: string;
+}
+
+export type EnrichableField =
+  | "title"
+  | "authors"
+  | "publisher"
+  | "publishedYear"
+  | "pageCount"
+  | "coverUrl"
+  | "synopsis"
+  | "language";
+
+export interface AppliedIsbnMetadata {
+  draft: EditDraft;
+  extras: EditMetadataExtras;
+  filledFields: EnrichableField[];
+}
+
+export const ENRICHABLE_FIELD_LABELS: Record<EnrichableField, string> = {
+  title: "título",
+  authors: "autores",
+  publisher: "editorial",
+  publishedYear: "año",
+  pageCount: "páginas",
+  coverUrl: "portada",
+  synopsis: "sinopsis",
+  language: "idioma",
+};
+
+export function hasMissingIsbnMetadata(
+  entry: CatalogEntry,
+  draft?: EditDraft | null,
+  extras?: EditMetadataExtras,
+): boolean {
+  if (!isValidEan13(normalizeIsbn(entry.isbn))) return false;
+  const authors = draft ? draft.authors.trim() : entry.authors.join(", ").trim();
+  const publisher = draft ? draft.publisher.trim() : (entry.publisher ?? "").trim();
+  const publishedYear = draft ? draft.publishedYear.trim() : (entry.publishedYear?.toString() ?? "");
+  const pageCount = draft ? draft.pageCount.trim() : (entry.pageCount?.toString() ?? "");
+  const coverUrl = extras?.coverUrl !== undefined ? extras.coverUrl : entry.coverUrl;
+  const synopsis = (extras?.synopsis ?? entry.synopsis ?? "").trim();
+  const language = (extras?.language ?? entry.language ?? "").trim();
+
+  return (
+    authors === "" ||
+    publisher === "" ||
+    publishedYear === "" ||
+    pageCount === "" ||
+    coverUrl === null ||
+    synopsis === "" ||
+    language === ""
+  );
+}
+
+export function applyIsbnMetadataToEdit(
+  draft: EditDraft,
+  entry: CatalogEntry,
+  metadata: IsbnMetadata,
+  currentExtras: EditMetadataExtras = {},
+): AppliedIsbnMetadata {
+  const nextDraft: EditDraft = { ...draft };
+  const nextExtras: EditMetadataExtras = { ...currentExtras };
+  const filledFields: EnrichableField[] = [];
+
+  if (nextDraft.title.trim() === "" && metadata.title.trim() !== "") {
+    nextDraft.title = metadata.title.trim();
+    filledFields.push("title");
+  }
+  if (nextDraft.authors.trim() === "" && metadata.authors.length > 0) {
+    nextDraft.authors = metadata.authors.join(", ");
+    filledFields.push("authors");
+  }
+  if (nextDraft.publisher.trim() === "" && metadata.publisher !== null && metadata.publisher.trim() !== "") {
+    nextDraft.publisher = metadata.publisher.trim();
+    filledFields.push("publisher");
+  }
+  if (nextDraft.publishedYear.trim() === "" && metadata.publishedYear !== null) {
+    nextDraft.publishedYear = String(metadata.publishedYear);
+    filledFields.push("publishedYear");
+  }
+  if (nextDraft.pageCount.trim() === "" && metadata.pageCount !== null) {
+    nextDraft.pageCount = String(metadata.pageCount);
+    filledFields.push("pageCount");
+  }
+
+  const currentCover = currentExtras.coverUrl !== undefined ? currentExtras.coverUrl : entry.coverUrl;
+  if (currentCover === null && metadata.coverUrl !== null) {
+    nextExtras.coverUrl = metadata.coverUrl;
+    filledFields.push("coverUrl");
+  }
+  const currentSynopsis = (currentExtras.synopsis ?? entry.synopsis ?? "").trim();
+  if (currentSynopsis === "" && metadata.synopsis != null && metadata.synopsis.trim() !== "") {
+    nextExtras.synopsis = metadata.synopsis.trim();
+    filledFields.push("synopsis");
+  }
+  const currentLanguage = (currentExtras.language ?? entry.language ?? "").trim();
+  if (currentLanguage === "" && metadata.language != null && metadata.language.trim() !== "") {
+    nextExtras.language = metadata.language.trim();
+    filledFields.push("language");
+  }
+
+  return { draft: nextDraft, extras: nextExtras, filledFields };
+}
