@@ -4,17 +4,15 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, StatusBar } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import LoraBold from "../assets/fonts/Lora-Bold.ttf";
 import LoraRegular from "../assets/fonts/Lora-Regular.ttf";
 import { IdentityGate } from "@/components/IdentityGate";
 import { ApiConfigContext, createQueryClient, resolveApiConfig } from "@/lib/api";
 import { hydrateThemePreference } from "@/lib/theme-preference-storage";
-import { fontFamily, useThemeColors } from "@/lib/theme";
+import { dark, fontFamily, useThemeColors } from "@/lib/theme";
 
-// El splash se queda hasta que las fuentes esten listas; si no, el titulo
-// aparece un instante en la fuente del sistema y luego salta.
 void SplashScreen.preventAutoHideAsync();
 
 const apiConfig = resolveApiConfig();
@@ -27,8 +25,8 @@ export default function RootLayout() {
     [fontFamily.displayBold]: LoraBold,
   });
 
-  // La ventana nativa también tiene fondo: sin teñirla, el tramo entre el splash y
-  // el primer frame se ve blanco aunque todo lo demás sea oscuro.
+  // Tiñe la ventana nativa y alinea los iconos de la barra con la paleta efectiva (no solo el esquema del sistema).
+  const isDark = colors === dark;
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background);
   }, [colors.background]);
@@ -39,8 +37,6 @@ export default function RootLayout() {
     if (loaded || fontError !== null) void SplashScreen.hideAsync();
   }, [fontError, loaded]);
 
-  // La preferencia guardada se aplica al montar: hasta que llega, la app abre
-  // con el tema del sistema. Si la lectura falla, queda «system».
   useEffect(() => {
     hydrateThemePreference().catch(() => {});
   }, []);
@@ -48,36 +44,31 @@ export default function RootLayout() {
   if (!loaded && fontError === null) return null;
 
   return (
-    <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
+    <>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+      <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
       <QueryClientProvider client={queryClient}>
         <ApiConfigContext.Provider value={apiConfig}>
           <IdentityGate>
             <Stack
               screenOptions={{
                 headerTitleStyle: { fontFamily: fontFamily.displayBold },
-                // Sin esto la barra queda blanca sobre un cuerpo oscuro en modo noche.
                 headerStyle: { backgroundColor: colors.background },
                 headerTintColor: colors.text,
-                // El fondo de la escena es nuestro: es la capa que se veía blanca
-                // durante las transiciones entre pantallas.
                 contentStyle: { backgroundColor: colors.background },
               }}
             >
-              {/* La barra inferior y los títulos de cada destino los pinta el grupo. */}
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              {/* Los flujos entran desde abajo; el detalle, desde el costado. La
-                  dirección dice si es un paso del mismo trabajo o un destino nuevo. */}
-              <Stack.Screen name="scan" options={{ animation: "slide_from_bottom" }} />
-              <Stack.Screen name="register" options={{ animation: "slide_from_bottom" }} />
-              <Stack.Screen name="pending" options={{ animation: "slide_from_bottom" }} />
+              <Stack.Screen name="scan" options={{ animation: "fade_from_bottom" }} />
+              <Stack.Screen name="register" options={{ animation: "fade_from_bottom" }} />
+              <Stack.Screen name="pending" options={{ animation: "fade_from_bottom" }} />
               <Stack.Screen name="book/[clientId]" options={{ animation: "slide_from_right" }} />
-              {/* El borrador es un alta a medio camino: entra como el detalle. */}
-              <Stack.Screen name="draft/[isbn]" options={{ animation: "slide_from_right" }} />
             </Stack>
           </IdentityGate>
         </ApiConfigContext.Provider>
       </QueryClientProvider>
-    </GestureHandlerRootView>
+      </GestureHandlerRootView>
+    </>
   );
 }
 

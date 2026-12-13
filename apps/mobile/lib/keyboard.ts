@@ -18,10 +18,6 @@ export function keyboardEventHeight(event: KeyboardMeasure | null | undefined): 
   return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : 0;
 }
 
-export function actionBarVisible(state: Pick<KeyboardState, "visible">): boolean {
-  return !state.visible;
-}
-
 export function useKeyboardState(): KeyboardState {
   const [state, setState] = useState<KeyboardState>(KEYBOARD_HIDDEN);
 
