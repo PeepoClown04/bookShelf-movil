@@ -474,10 +474,22 @@ const COMMANDS = {
   seed: () => [path.join(DB_DIR, 'seed', 'seed.js')],
   reject: () => [path.join(DB_DIR, 'schema', 'probar-rechazo.js')],
   reset: () => [path.join(DB_DIR, 'reset.js')],
+  clean: () => [path.join(DB_DIR, 'clean.js')],
 };
 
+const SEED_DATA_FILE = path.join(DB_DIR, 'seed', 'google-books.json');
+
+function scriptGlobals(file) {
+  if (path.basename(file) !== 'seed.js') return {};
+  try {
+    return { DATOS_GOOGLE_BOOKS: JSON.parse(fs.readFileSync(SEED_DATA_FILE, 'utf8')) };
+  } catch {
+    return {};
+  }
+}
+
 function usage() {
-  console.error('uso: node database/run.mjs {schema|seed|reject|reset|all|--self-check}');
+  console.error('uso: node database/run.mjs {schema|seed|reject|reset|clean|all|--self-check}');
   console.error('invocación con credenciales: node --env-file=apps/api/.env database/run.mjs all');
   console.error('sobre una base con documentos de otra version del modelo: reset y despues all');
 }

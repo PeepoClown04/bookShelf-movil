@@ -1,17 +1,8 @@
-// Aplica el validador $jsonSchema de la colección reading_sessions, según el
-// modelo real que escribe apps/api (modules/reading-sessions/schema.ts).
-const { patrones, aplicarValidador } = globalThis;
-// La Biblioteca no lee esta colección: su contador agrupa books.status.
-// El historial sobrevive al borrado: la operación DELETE no toca esta colección.
-
-// El clientId lo valida la API con z.string().uuid(): cualquier UUID en 8-4-4-4-12
-// (patrones.UUID_PATTERN, el valor compartido con books y accounts).
+const { db, patrones, aplicarValidador } = globalThis;
 
 const validator = {
   $jsonSchema: {
     bsonType: "object",
-    // accountId lo agrega el middleware del token, igual que en books: sin él
-    // la sesión es inválida, el historial también pertenece a una cuenta.
     required: ["accountId", "bookClientId", "toStatus", "changedAt"],
     additionalProperties: false,
     properties: {
@@ -49,3 +40,5 @@ const validator = {
 };
 
 aplicarValidador("reading_sessions", validator);
+
+db.reading_sessions.createIndex({ accountId: 1, bookClientId: 1, changedAt: -1 });

@@ -1,26 +1,8 @@
-// Aplica el validador $jsonSchema de la colección books, sobre el modelo real
-// que escribe apps/api (modules/books/schema.ts + service.ts, con el comando
-// validado por packages/shared/src/schemas/book.ts).
-const { print, patrones, aplicarValidador } = globalThis;
-
-// El clientId lo valida la API con z.string().uuid(): cualquier UUID en 8-4-4-4-12.
-// La app genera UUID v4, la semilla los usa y el patrón (patrones.UUID_PATTERN)
-// los cubre.
-
-// Salida de toAuthorKey (modules/authors/name-key.ts): minúsculas, sin tildes
-// y con los espacios colapsados a uno. Los tokens van separados por un único
-// espacio, sin espacio inicial ni final. El patrón authorKeys lo refleja en
-// patrones.AUTHOR_KEY_PATTERN.
+const { db, print, patrones, aplicarValidador } = globalThis;
 
 const validator = {
   $jsonSchema: {
     bsonType: "object",
-    // Todo lo que el PUT /books/:clientId escribe al insertar: el comando del
-    // cliente siempre trae clientId/isbn/title/status/editedAt/deletedAt, el
-    // middleware del token agrega accountId, y authors, publisher,
-    // publishedYear, pageCount, coverUrl, rating y notes viajan con sus
-    // valores por omisión. synopsis y language quedan fuera: son aditivos, la
-    // API solo los escribe cuando un proveedor los trajo.
     required: [
       "accountId",
       "clientId",
@@ -100,9 +82,9 @@ const validator = {
         description: "Aditivo: una fila anterior no tiene la clave y no se la inventa.",
       },
       language: {
-        bsonType: ["string", "null"],
+        bsonType: "string",
         pattern: "^[a-z]{2,3}$",
-        description: "ISO 639-1 en minúsculas de la edición; aditivo.",
+        description: "ISO 639-1 o código MARC de tres letras en minúsculas; aditivo.",
       },
       status: {
         enum: ["reading", "read", "pending"],
@@ -112,6 +94,7 @@ const validator = {
         bsonType: ["number", "null"],
         minimum: 1,
         maximum: 5,
+        multipleOf: 0.5,
         description: "Valoración de 1 a 5, en pasos de media estrella.",
       },
       notes: {
@@ -136,5 +119,14 @@ const validator = {
 };
 
 aplicarValidador("books", validator);
+
+db.books.createIndex({ accountId: 1, clientId: 1 }, { unique: true });
+db.books.createIndex({ accountId: 1, isbn: 1 }, { unique: true });
+db.books.createIndex({ accountId: 1, status: 1 });
+db.books.createIndex({ accountId: 1, updatedAt: -1 });
+db.books.createIndex(
+  { title: "text", authors: "text" },
+  { default_language: "none", language_override: "_textLanguage" },
+);
 
 print("books: validador $jsonSchema del modelo con clientId y accountId aplicados");

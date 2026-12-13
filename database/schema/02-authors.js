@@ -1,11 +1,4 @@
-// Aplica el validador $jsonSchema de la colección authors, según el modelo
-// real que escribe apps/api (modules/authors/schema.ts).
-const { patrones, aplicarValidador } = globalThis;
-
-// patrones.AUTHOR_KEY_PATTERN es la salida de toAuthorKey
-// (modules/authors/name-key.ts): minúsculas, sin tildes y con los espacios
-// colapsados a uno. Los tokens van separados por un único espacio, sin
-// espacio inicial ni final.
+const { db, patrones, aplicarValidador } = globalThis;
 
 const validator = {
   $jsonSchema: {
@@ -34,3 +27,5 @@ const validator = {
 };
 
 aplicarValidador("authors", validator);
+
+db.authors.createIndex({ nameKey: 1 }, { unique: true });

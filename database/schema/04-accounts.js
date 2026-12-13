@@ -1,20 +1,8 @@
-// Aplica el validador $jsonSchema de la colección accounts, según el modelo
-// real que escribe apps/api (modules/accounts/model.ts, alta en POST /accounts).
-const { patrones, aplicarValidador } = globalThis;
-
-// La API genera el accountId con randomUUID(): cualquier UUID en 8-4-4-4-12
-// (patrones.UUID_PATTERN, el valor compartido con books y reading_sessions).
-
-// El token en claro no se guarda nunca: solo su hash, calculado con
-// createHash("sha256").digest("hex") en modules/accounts/identity.ts, que son
-// 32 bytes en hexadecimal minúscula (patrones.SHA256_PATTERN). Un digest en
-// base64 o en mayúsculas no es el que produce esa función.
+const { db, patrones, aplicarValidador } = globalThis;
 
 const validator = {
   $jsonSchema: {
     bsonType: "object",
-    // La cuenta se escribe una sola vez, en el alta: los tres campos los pone
-    // el controlador en esa única escritura.
     required: ["accountId", "tokenHash", "createdAt"],
     additionalProperties: false,
     properties: {
@@ -33,8 +21,15 @@ const validator = {
         bsonType: "date",
         description: "Cuándo se creó la cuenta. Fecha real, no texto.",
       },
+      deletedAt: {
+        bsonType: ["date", "null"],
+        description: "Fecha BSON del borrado lógico de la cuenta; nula mientras siga activa.",
+      },
     },
   },
 };
 
 aplicarValidador("accounts", validator);
+
+db.accounts.createIndex({ tokenHash: 1 }, { unique: true });
+db.accounts.createIndex({ accountId: 1 }, { unique: true });
