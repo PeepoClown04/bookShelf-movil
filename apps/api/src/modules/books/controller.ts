@@ -59,6 +59,22 @@ export function listBooksHandler(deps: BookDeps): RequestHandler {
   });
 }
 
+export function listBookSessionsHandler(deps: BookDeps): RequestHandler {
+  return asyncHandler(async (req, res) => {
+    const accountId = requireAccountId(res);
+    const { params } = parseRequest({ params: req.params }, { params: clientIdParamsSchema });
+    const records = await deps.books.listSessions(accountId, params.clientId);
+    const sessions = records.map((record) => ({
+      fromStatus: record.fromStatus,
+      toStatus: record.toStatus,
+      changedAt: record.changedAt.toISOString(),
+      note: record.note,
+    }));
+
+    res.json({ success: true, data: { sessions } });
+  });
+}
+
 export function getBookHandler(deps: BookDeps): RequestHandler {
   return asyncHandler(async (req, res) => {
     const accountId = requireAccountId(res);

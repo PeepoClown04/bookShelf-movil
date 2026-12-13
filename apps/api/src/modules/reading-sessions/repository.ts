@@ -2,7 +2,6 @@ import type { ReadingState } from "@bookshelf/shared";
 import { ReadingSessionModel } from "./schema.js";
 
 export interface ReadingSessionRecord {
-  /** La cuenta dueña del libro: la resuelve el middleware del token. */
   accountId: string;
   bookClientId: string;
   fromStatus: ReadingState | null;
@@ -12,14 +11,28 @@ export interface ReadingSessionRecord {
 }
 
 export interface ReadingSessionRepository {
-  /** Solo inserta: el historial es apéndice, nunca se reescribe ni se borra. */
   insert(session: ReadingSessionRecord): Promise<void>;
+  listByBook(accountId: string, bookClientId: string): Promise<ReadingSessionRecord[]>;
 }
 
 export function createReadingSessionRepository(): ReadingSessionRepository {
   return {
     async insert(session) {
       await ReadingSessionModel.create(session);
+    },
+
+    async listByBook(accountId, bookClientId) {
+      const docs = await ReadingSessionModel.find({ accountId, bookClientId })
+        .sort({ changedAt: -1 })
+        .lean();
+      return docs.map((doc) => ({
+        accountId: doc.accountId,
+        bookClientId: doc.bookClientId,
+        fromStatus: doc.fromStatus ?? null,
+        toStatus: doc.toStatus,
+        changedAt: doc.changedAt,
+        note: doc.note ?? null,
+      }));
     },
   };
 }

@@ -1,7 +1,10 @@
 import type { BookCommand } from "@bookshelf/shared";
 import { HttpError } from "../../lib/http.js";
 import type { AuthorRepository } from "../authors/repository.js";
-import type { ReadingSessionRepository } from "../reading-sessions/repository.js";
+import type {
+  ReadingSessionRecord,
+  ReadingSessionRepository,
+} from "../reading-sessions/repository.js";
 import { toAuthorKey } from "../authors/name-key.js";
 
 import { encodeBookCursor, type BookCursor } from "./cursor.js";
@@ -50,6 +53,7 @@ export interface BookRepository {
 export interface BookService {
   list(accountId: string, query?: BookListQuery): Promise<BookRecord[]>;
   listPage(accountId: string, query: BookListQuery & { limit: number }): Promise<BookPage>;
+  listSessions(accountId: string, clientId: string): Promise<ReadingSessionRecord[]>;
   find(accountId: string, clientId: string): Promise<BookRecord | null>;
   upsert(accountId: string, command: BookCommand): Promise<BookRecord>;
   remove(accountId: string, clientId: string): Promise<boolean>;
@@ -78,6 +82,10 @@ export function createBookService(deps: BookServiceDeps): BookService {
       const last = books[books.length - 1];
       const nextCursor = hasMore && last !== undefined ? encodeBookCursor(last.updatedAt, last.clientId) : null;
       return { books, hasMore, nextCursor };
+    },
+
+    async listSessions(accountId, clientId) {
+      return deps.sessions.listByBook(accountId, clientId);
     },
 
     async find(accountId, clientId) {
