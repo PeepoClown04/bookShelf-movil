@@ -265,6 +265,26 @@ El `Start Command` tiene que ser el script del workspace, porque `start` corre
 `node --conditions=bookshelf-dist dist/server.js` con `cwd=apps/api`, y la ruta
 relativa no existe si el proceso arranca desde la raíz del monorepo.
 
+## Descarga del APK
+
+La versión **1.0.0** se distribuye como APK de distribución interna, compilado por EAS
+Build con el perfil `preview` (SDK 58, `versionCode` 1):
+
+https://expo.dev/accounts/peepoclown/projects/bookshelf/builds/7c66da73-1739-4249-884d-ba6a138a83de
+
+En esa página está el código QR. Se escanea desde el teléfono y Android pide habilitar
+*Instalar aplicaciones de origen desconocido*. El artefacto directo es
+`https://expo.dev/artifacts/eas/RXNzpM003HvBMJrEuLIX9awPXY4_uRu1NQmpjGcxHGk.apk`.
+
+El APK se compila desde `apps/mobile` con `eas build -p android --profile preview`. La URL
+del API no viaja desde `.env` (está en `.gitignore`): el bundle la toma de la variable
+`EXPO_PUBLIC_API_URL` del entorno `preview` en EAS, así que cambiarla exige registrarla con
+`eas env:set` y compilar de nuevo. Sin esa variable la app no arranca, porque
+`resolveApiConfig` lanza en lugar de caer a un valor por defecto.
+
+El teléfono necesita internet y la API despierta: en el plan gratuito de Render la
+instancia se suspende tras quince minutos sin tráfico.
+
 ## Estados y validación
 
 Cada pantalla conectada muestra carga, error con reintentar y vacío con un mensaje
