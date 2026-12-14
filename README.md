@@ -267,20 +267,43 @@ relativa no existe si el proceso arranca desde la raíz del monorepo.
 
 ## Descarga del APK
 
-La versión **1.0.0** se distribuye como APK de distribución interna, compilado por EAS
-Build con el perfil `preview` (SDK 58, `versionCode` 1):
+La versión **1.0.1** se distribuye como APK de distribución interna, compilado por EAS
+Build con el perfil `preview` (SDK 58, `versionCode` 2, canal `preview`):
 
-https://expo.dev/accounts/peepoclown/projects/bookshelf/builds/7c66da73-1739-4249-884d-ba6a138a83de
+https://expo.dev/accounts/peepoclown/projects/bookshelf/builds/8bdff008-b749-4a08-ba00-05e5d45bf099
 
 En esa página está el código QR. Se escanea desde el teléfono y Android pide habilitar
 *Instalar aplicaciones de origen desconocido*. El artefacto directo es
-`https://expo.dev/artifacts/eas/RXNzpM003HvBMJrEuLIX9awPXY4_uRu1NQmpjGcxHGk.apk`.
+`https://expo.dev/artifacts/eas/Jqq_zf9m0qVFd-gBAkIYrlA1XU3xr3mmin5HCar0KeU.apk`.
 
-El APK se compila desde `apps/mobile` con `eas build -p android --profile preview`. La URL
-del API no viaja desde `.env` (está en `.gitignore`): el bundle la toma de la variable
-`EXPO_PUBLIC_API_URL` del entorno `preview` en EAS, así que cambiarla exige registrarla con
-`eas env:set` y compilar de nuevo. Sin esa variable la app no arranca, porque
-`resolveApiConfig` lanza en lugar de caer a un valor por defecto.
+Cada build tiene su propio enlace y su propio QR: los de versiones anteriores siguen
+apuntando a esas versiones. Una versión nueva se instala encima de la anterior y conserva
+la cuenta y el catálogo, porque mantienen el mismo `package` y la misma firma.
+
+### Actualizar sin compilar
+
+El APK incluye `expo-updates`, así que los cambios de JavaScript (textos, estilos, lógica
+de pantallas) se publican al canal `preview` sin compilar de nuevo:
+
+```bash
+npx eas-cli@latest update --channel preview --environment preview --message "Corrige el texto de la portada"
+```
+
+La app descarga la actualización en segundo plano y la aplica al reiniciarse. Solo alcanza
+a los APK con la misma `version`: `runtimeVersion` usa la política `appVersion`, así que
+una actualización publicada para la 1.0.1 no llega a un APK 1.0.0 ni a uno futuro 1.1.0.
+Cualquier cambio nativo —una librería nueva, un permiso, el ícono o el splash— sigue
+exigiendo un build completo.
+
+### Compilar
+
+El APK se compila desde `apps/mobile` con `eas build -p android --profile preview`; el
+perfil usa `autoIncrement`, así que cada build sube el `versionCode` solo.
+
+La URL del API no viaja desde `.env` (está en `.gitignore`): el bundle la toma de la
+variable `EXPO_PUBLIC_API_URL` del entorno `preview` en EAS, así que cambiarla exige
+registrarla con `eas env:set` y compilar de nuevo. Sin esa variable la app no arranca,
+porque `resolveApiConfig` lanza en lugar de caer a un valor por defecto.
 
 El teléfono necesita internet y la API despierta: en el plan gratuito de Render la
 instancia se suspende tras quince minutos sin tráfico.
