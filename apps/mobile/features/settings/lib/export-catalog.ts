@@ -7,11 +7,16 @@ import {
 } from "@bookshelf/shared";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { Share } from "react-native";
+import { Platform, Share } from "react-native";
 import { getSessionToken, requestJson, type FetchLike } from "@/lib/client";
 import type { CatalogEntry } from "@/lib/offline/api-catalog";
 
 export type ExportFormat = "csv" | "json";
+export type ExportDestination = "device" | "share";
+export type CatalogExportOutcome =
+  | { kind: "saved"; filename: string }
+  | { kind: "shared"; filename: string }
+  | { kind: "cancelled" };
 
 export async function fetchExportRows(
   baseUrl: string,
@@ -88,37 +93,109 @@ export function buildCatalogExport(
   };
 }
 
-export async function shareCatalogExport(
+async function resolveExportRows(
   baseUrl: string,
   fallbackEntries: readonly CatalogEntry[],
-  format: ExportFormat,
-): Promise<void> {
-  let rows: ExportRow[];
+): Promise<ExportRow[]> {
   if (getSessionToken() !== null) {
     try {
-      rows = await fetchExportRows(baseUrl);
+      return await fetchExportRows(baseUrl);
     } catch {
-      rows = entriesToExportRows(fallbackEntries);
+      return entriesToExportRows(fallbackEntries);
     }
-  } else {
-    rows = entriesToExportRows(fallbackEntries);
   }
+  return entriesToExportRows(fallbackEntries);
+}
 
-  const file = buildCatalogExport(rows, format);
+// Android's StorageAccessFramework.createFileAsync expects the filename without an extension
+// and appends one from the MIME type, avoiding double extensions like `.csv.csv`.
+function stripExtension(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  return dot > 0 ? filename.slice(0, dot) : filename;
+}
+
+// The tree provider decides the final name: it appends the extension from the MIME type and
+// resolves collisions, so a second export can land as `.csv` while we asked for the first one.
+// What the user sees must be the name the provider actually created.
+function filenameFromUri(uri: string): string | null {
+  const segments = uri.split(/[/\\]|%2F|%2f/);
+  const name = segments[segments.length - 1];
+  if (name === undefined || name === "") {
+    return null;
+  }
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    // A malformed escape must not fail the export; the raw segment is still the closest name.
+    return name;
+  }
+}
+
+function utiForFormat(format: ExportFormat): string {
+  return format === "csv" ? "public.comma-separated-values-text" : "public.json";
+}
+
+async function shareExportFile(
+  file: ReturnType<typeof buildCatalogExport>,
+  format: ExportFormat,
+  dialogTitle: string,
+): Promise<CatalogExportOutcome> {
   const directory = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
 
   if (directory !== null && (await Sharing.isAvailableAsync())) {
     const uri = `${directory}${file.filename}`;
-    await FileSystem.writeAsStringAsync(uri, file.content);
+    await FileSystem.writeAsStringAsync(uri, file.content, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
     await Sharing.shareAsync(uri, {
       mimeType: file.mimeType,
-      dialogTitle: "Exportar biblioteca",
+      UTI: utiForFormat(format),
+      dialogTitle,
     });
-    return;
+    return { kind: "shared", filename: file.filename };
   }
 
   await Share.share({
     title: file.filename,
     message: file.content,
   });
+  return { kind: "shared", filename: file.filename };
+}
+
+async function saveExportFileToDevice(
+  file: ReturnType<typeof buildCatalogExport>,
+  format: ExportFormat,
+): Promise<CatalogExportOutcome> {
+  if (Platform.OS === "android") {
+    const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+    if (!permissions.granted) {
+      return { kind: "cancelled" };
+    }
+    const uri = await FileSystem.StorageAccessFramework.createFileAsync(
+      permissions.directoryUri,
+      stripExtension(file.filename),
+      file.mimeType,
+    );
+    await FileSystem.writeAsStringAsync(uri, file.content, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    return { kind: "saved", filename: filenameFromUri(uri) ?? file.filename };
+  }
+
+  return shareExportFile(file, format, "Guardar biblioteca");
+}
+
+export async function exportCatalog(
+  baseUrl: string,
+  fallbackEntries: readonly CatalogEntry[],
+  format: ExportFormat,
+  destination: ExportDestination,
+): Promise<CatalogExportOutcome> {
+  const rows = await resolveExportRows(baseUrl, fallbackEntries);
+  const file = buildCatalogExport(rows, format);
+
+  if (destination === "device") {
+    return saveExportFileToDevice(file, format);
+  }
+  return shareExportFile(file, format, "Exportar biblioteca");
 }

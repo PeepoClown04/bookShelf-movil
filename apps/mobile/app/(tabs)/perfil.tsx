@@ -21,14 +21,15 @@ import { ShelfSkeleton } from "@/features/catalog/components/ShelfSkeleton";
 import { useCaptures } from "@/features/catalog/lib/captures";
 import { listReviewable } from "@/features/catalog/lib/pending-review";
 import { useCatalog } from "@/features/catalog/lib/use-catalog";
+import { ExportSheet } from "@/features/settings/components/ExportSheet";
 import { RestoreCode } from "@/features/settings/components/RestoreCode";
-import { shareCatalogExport, type ExportFormat } from "@/features/settings/lib/export-catalog";
+import { exportCatalog, type ExportDestination, type ExportFormat } from "@/features/settings/lib/export-catalog";
 import { useRestoreCode } from "@/features/settings/lib/use-restore-code";
 import { EMPTY_QUERY } from "@/lib/query";
 import { plural } from "@/lib/plural";
 import { useApiConfig } from "@/lib/api";
 import { getSessionToken, subscribeSessionToken } from "@/lib/client";
-import { hapticWarning } from "@/lib/haptics";
+import { hapticSuccess, hapticWarning } from "@/lib/haptics";
 import { deleteAccount } from "@/lib/identity";
 import { useSyncFiles } from "@/lib/offline/catalog-sync";
 import { useKeyboardState } from "@/lib/keyboard";
@@ -54,19 +55,33 @@ export default function ProfileScreen() {
   const token = useSyncExternalStore(subscribeSessionToken, getSessionToken, getSessionToken);
   const keyboard = useKeyboardState();
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportFormat, setExportFormat] = useState<ExportFormat | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<{ kind: "saved" | "error"; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  async function handleExport(format: ExportFormat) {
+  async function handleExport(format: ExportFormat, destination: ExportDestination) {
     if (exporting !== null) return;
-    setExportError(null);
+    setExportFormat(null);
+    setExportFeedback(null);
     setExporting(format);
     try {
-      await shareCatalogExport(baseUrl, entries, format);
+      const outcome = await exportCatalog(baseUrl, entries, format, destination);
+      if (outcome.kind === "saved") {
+        hapticSuccess();
+        setExportFeedback({
+          kind: "saved",
+          message: `Guardamos ${outcome.filename} en la carpeta elegida.`,
+        });
+      }
     } catch {
-      setExportError("No pudimos exportar tu biblioteca ahora.");
+      setExportFeedback({
+        kind: "error",
+        message: destination === "device"
+          ? "No pudimos guardar tu biblioteca en este dispositivo."
+          : "No pudimos exportar tu biblioteca ahora.",
+      });
     } finally {
       setExporting(null);
     }
@@ -105,6 +120,15 @@ export default function ProfileScreen() {
       destructive
       onCancel={() => setConfirmDelete(false)}
       onConfirm={() => void handleDeleteAccount()}
+    />
+    <ExportSheet
+      format={exportFormat}
+      onClose={() => setExportFormat(null)}
+      onSelect={(destination) => {
+        if (exportFormat !== null) {
+          void handleExport(exportFormat, destination);
+        }
+      }}
     />
     <ScreenHeader title="Perfil" />
     <KeyboardAvoidingView style={styles.flex} behavior="padding" enabled={keyboard.visible}>
@@ -191,7 +215,10 @@ export default function ProfileScreen() {
               icon="download-outline"
               busy={exporting === "csv"}
               disabled={exporting !== null || entries.length === 0}
-              onPress={() => void handleExport("csv")}
+              onPress={() => {
+                setExportFeedback(null);
+                setExportFormat("csv");
+              }}
               style={styles.exportButton}
             />
             <Button
@@ -201,13 +228,23 @@ export default function ProfileScreen() {
               icon="code-slash-outline"
               busy={exporting === "json"}
               disabled={exporting !== null || entries.length === 0}
-              onPress={() => void handleExport("json")}
+              onPress={() => {
+                setExportFeedback(null);
+                setExportFormat("json");
+              }}
               style={styles.exportButton}
             />
           </View>
-          {exportError === null ? null : (
-            <Text style={[typography.caption, { color: colors.error }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
-              {exportError}
+          {exportFeedback === null ? null : (
+            <Text
+              style={[
+                typography.caption,
+                { color: exportFeedback.kind === "error" ? colors.error : colors.primary },
+              ]}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
+              {exportFeedback.message}
             </Text>
           )}
         </View>
