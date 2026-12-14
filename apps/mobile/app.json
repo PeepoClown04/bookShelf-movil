@@ -2,7 +2,7 @@
   "expo": {
     "name": "BookShelf",
     "slug": "bookshelf",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "bookshelf",
     "icon": "./assets/brand/icon.png",
@@ -14,12 +14,19 @@
       "package": "com.uribe.bookshelf",
       "allowBackup": false,
       "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
         "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/icon-foreground.png",
         "backgroundColor": "#FBF8F2"
-      }
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -59,6 +66,13 @@
         "projectId": "c034c8b0-6b1a-4afd-9b42-5c9dedea24e3"
       }
     },
-    "owner": "peepoclown"
+    "owner": "peepoclown",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c034c8b0-6b1a-4afd-9b42-5c9dedea24e3"
+    },
+    "ios": {}
   }
 }
