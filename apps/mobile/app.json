@@ -2,7 +2,7 @@
   "expo": {
     "name": "BookShelf",
     "slug": "bookshelf",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "bookshelf",
     "icon": "./assets/brand/icon.png",
@@ -53,6 +53,12 @@
         }
       ],
       "@react-native-community/datetimepicker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c034c8b0-6b1a-4afd-9b42-5c9dedea24e3"
+      }
+    },
+    "owner": "peepoclown"
   }
 }
